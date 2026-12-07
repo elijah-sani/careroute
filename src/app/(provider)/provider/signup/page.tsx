@@ -4,6 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { AuthShell } from "@/components/layout/AuthShell";
+import { Alert } from "@/components/ui/Alert";
+import { Button, buttonClasses } from "@/components/ui/Button";
+import { FormField } from "@/components/ui/FormField";
+import { Input } from "@/components/ui/Input";
+import { Select } from "@/components/ui/Select";
 import { createClient } from "@/lib/supabase/client";
 import type { ProviderCategory } from "@/types/database";
 
@@ -137,187 +143,162 @@ export default function ProviderSignupPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-2xl items-center px-6 py-12">
-      <div className="w-full rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="mb-6 space-y-2">
-          <h1 className="text-3xl font-semibold text-slate-900">Provider Signup</h1>
-          <p className="text-sm text-slate-600">
-            Create a provider dashboard account for CareRoute.
-          </p>
-          <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            For prototype purposes, provider accounts are auto-verified.
-          </p>
-        </div>
-
-        <form className="space-y-4" onSubmit={handleSubmit}>
-          <label className="block space-y-2">
-            <span className="text-sm font-medium text-slate-700">Provider Name</span>
-            <input
-              type="text"
-              value={providerName}
-              onChange={(event) => setProviderName(event.target.value)}
-              className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-              placeholder="CareBridge Clinic"
-            />
-          </label>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block space-y-2">
-              <span className="text-sm font-medium text-slate-700">Email</span>
-              <input
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                placeholder="provider@example.com"
-                autoComplete="email"
-              />
-            </label>
-
-            <label className="block space-y-2">
-              <span className="text-sm font-medium text-slate-700">Category</span>
-              <select
-                value={category}
-                onChange={(event) => setCategory(event.target.value as ProviderCategory)}
-                className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-              >
-                {providerCategories.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block space-y-2">
-              <span className="text-sm font-medium text-slate-700">Password</span>
-              <input
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                placeholder="Create a password"
-                autoComplete="new-password"
-              />
-            </label>
-
-            <label className="block space-y-2">
-              <span className="text-sm font-medium text-slate-700">
-                Confirm Password
-              </span>
-              <input
-                type="password"
-                value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                placeholder="Confirm your password"
-                autoComplete="new-password"
-              />
-            </label>
-          </div>
-
-          <label className="block space-y-2">
-            <span className="text-sm font-medium text-slate-700">Services</span>
-            <input
-              type="text"
-              value={services}
-              onChange={(event) => setServices(event.target.value)}
-              className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-              placeholder="general_consultation, laboratory_testing"
-            />
-          </label>
-
-          <label className="block space-y-2">
-            <span className="text-sm font-medium text-slate-700">Address</span>
-            <input
-              type="text"
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
-              className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-              placeholder="Rayfield Road, Jos"
-            />
-          </label>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block space-y-2">
-              <span className="text-sm font-medium text-slate-700">Latitude</span>
-              <input
-                type="text"
-                value={latitude}
-                onChange={(event) => setLatitude(event.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                placeholder="9.8965"
-              />
-            </label>
-
-            <label className="block space-y-2">
-              <span className="text-sm font-medium text-slate-700">Longitude</span>
-              <input
-                type="text"
-                value={longitude}
-                onChange={(event) => setLongitude(event.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                placeholder="8.8583"
-              />
-            </label>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block space-y-2">
-              <span className="text-sm font-medium text-slate-700">Phone</span>
-              <input
-                type="tel"
-                value={phone}
-                onChange={(event) => setPhone(event.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                placeholder="+234..."
-              />
-            </label>
-
-            <label className="block space-y-2">
-              <span className="text-sm font-medium text-slate-700">WhatsApp</span>
-              <input
-                type="tel"
-                value={whatsapp}
-                onChange={(event) => setWhatsapp(event.target.value)}
-                className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                placeholder="+234..."
-              />
-            </label>
-          </div>
-
-          {error ? (
-            <p className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">
-              {error}
-            </p>
-          ) : null}
-
-          {success ? (
-            <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-              {success}
-            </p>
-          ) : null}
-
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="w-full rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-70"
-          >
-            {isSubmitting ? "Creating provider account..." : "Create Provider Account"}
-          </button>
-        </form>
-
-        <div className="mt-6 flex flex-col gap-2 text-sm text-slate-600">
-          <Link href="/provider/login" className="font-medium text-emerald-700">
+    <AuthShell
+      title="Provider signup"
+      description="Create a provider dashboard account for CareRoute."
+      containerClassName="max-w-2xl"
+      footer={
+        <div className="flex flex-col gap-3 text-sm">
+          <Link href="/provider/login" className="font-semibold text-primary-strong">
             Already have a provider account? Sign in
           </Link>
-          <Link href="/signup" className="font-medium text-slate-700">
+          <Link href="/signup" className={buttonClasses({ variant: "ghost" })}>
             Create a patient account instead
           </Link>
         </div>
-      </div>
-    </main>
+      }
+    >
+      <Alert variant="warning">
+        For prototype purposes, provider accounts are auto-verified.
+      </Alert>
+
+      <form className="mt-4 space-y-4" onSubmit={handleSubmit}>
+        <FormField label="Provider name" htmlFor="providerName">
+          <Input
+            id="providerName"
+            type="text"
+            value={providerName}
+            onChange={(event) => setProviderName(event.target.value)}
+            placeholder="CareBridge Clinic"
+          />
+        </FormField>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormField label="Email" htmlFor="email">
+            <Input
+              id="email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="provider@example.com"
+              autoComplete="email"
+            />
+          </FormField>
+
+          <FormField label="Category" htmlFor="category">
+            <Select
+              id="category"
+              value={category}
+              onChange={(event) => setCategory(event.target.value as ProviderCategory)}
+            >
+              {providerCategories.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormField label="Password" htmlFor="password">
+            <Input
+              id="password"
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="Create a password"
+              autoComplete="new-password"
+            />
+          </FormField>
+
+          <FormField label="Confirm password" htmlFor="confirmPassword">
+            <Input
+              id="confirmPassword"
+              type="password"
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+              placeholder="Confirm your password"
+              autoComplete="new-password"
+            />
+          </FormField>
+        </div>
+
+        <FormField
+          label="Services"
+          htmlFor="services"
+          description="Separate service tags with commas."
+        >
+          <Input
+            id="services"
+            type="text"
+            value={services}
+            onChange={(event) => setServices(event.target.value)}
+            placeholder="general_consultation, laboratory_testing"
+          />
+        </FormField>
+
+        <FormField label="Address" htmlFor="address">
+          <Input
+            id="address"
+            type="text"
+            value={address}
+            onChange={(event) => setAddress(event.target.value)}
+            placeholder="Rayfield Road, Jos"
+          />
+        </FormField>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormField label="Latitude" htmlFor="latitude">
+            <Input
+              id="latitude"
+              type="text"
+              value={latitude}
+              onChange={(event) => setLatitude(event.target.value)}
+              placeholder="9.8965"
+            />
+          </FormField>
+
+          <FormField label="Longitude" htmlFor="longitude">
+            <Input
+              id="longitude"
+              type="text"
+              value={longitude}
+              onChange={(event) => setLongitude(event.target.value)}
+              placeholder="8.8583"
+            />
+          </FormField>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormField label="Phone" htmlFor="phone">
+            <Input
+              id="phone"
+              type="tel"
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              placeholder="+234..."
+            />
+          </FormField>
+
+          <FormField label="WhatsApp" htmlFor="whatsapp">
+            <Input
+              id="whatsapp"
+              type="tel"
+              value={whatsapp}
+              onChange={(event) => setWhatsapp(event.target.value)}
+              placeholder="+234..."
+            />
+          </FormField>
+        </div>
+
+        {error ? <Alert variant="danger">{error}</Alert> : null}
+        {success ? <Alert variant="success">{success}</Alert> : null}
+
+        <Button type="submit" fullWidth size="lg" disabled={isSubmitting}>
+          {isSubmitting ? "Creating provider account..." : "Create provider account"}
+        </Button>
+      </form>
+    </AuthShell>
   );
 }

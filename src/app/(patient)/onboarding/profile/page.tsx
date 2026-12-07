@@ -3,6 +3,14 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import {
+  PatientButton,
+  PatientCard,
+  patientInputClass,
+  PatientPage,
+  PatientSectionTitle,
+  PatientTopBar,
+} from "@/components/patient/PatientPrimitives";
 import { createClient } from "@/lib/supabase/client";
 
 function parseCommaSeparatedList(input: string) {
@@ -91,7 +99,7 @@ export default function PatientOnboardingProfilePage() {
     } = await supabase.auth.getUser();
 
     if (userError || !user) {
-      setError("Your session has expired. Please sign in again.");
+      setError("Your session expired. Sign in again.");
       setIsSubmitting(false);
       return;
     }
@@ -115,134 +123,111 @@ export default function PatientOnboardingProfilePage() {
       return;
     }
 
-    router.replace("/dashboard");
+    router.replace("/");
     router.refresh();
   }
 
   function handleSkip() {
-    router.replace("/dashboard");
+    router.replace("/");
     router.refresh();
   }
 
   if (isLoading) {
     return (
-      <main className="mx-auto flex min-h-screen w-full max-w-3xl items-center px-6 py-12">
-        <div className="w-full rounded-3xl border border-slate-200 bg-white p-6 text-slate-600 shadow-sm">
-          Loading your profile...
+      <PatientPage>
+        <div className="mx-auto w-full max-w-4xl space-y-5">
+          <PatientTopBar
+            title="Build your profile"
+            subtitle="Loading your saved details."
+            backHref="/"
+          />
         </div>
-      </main>
+      </PatientPage>
     );
   }
 
+  const fields = [
+    {
+      label: "Blood group",
+      value: bloodGroup,
+      setValue: setBloodGroup,
+      placeholder: "e.g. O+",
+    },
+    {
+      label: "Allergies",
+      value: allergies,
+      setValue: setAllergies,
+      placeholder: "e.g. peanuts, penicillin",
+    },
+    {
+      label: "Medications",
+      value: medications,
+      setValue: setMedications,
+      placeholder: "e.g. metformin, vitamin D",
+    },
+    {
+      label: "Past conditions",
+      value: pastConditions,
+      setValue: setPastConditions,
+      placeholder: "e.g. asthma, hypertension",
+    },
+    {
+      label: "Emergency contact name",
+      value: emergencyContactName,
+      setValue: setEmergencyContactName,
+      placeholder: "Full name",
+    },
+    {
+      label: "Emergency contact phone",
+      value: emergencyContactPhone,
+      setValue: setEmergencyContactPhone,
+      placeholder: "+234...",
+    },
+  ];
+
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-3xl items-center px-6 py-12">
-      <div className="w-full rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="mb-6 space-y-2">
-          <h1 className="text-3xl font-semibold text-slate-900">
-            Health Profile Setup
-          </h1>
-          <p className="text-sm text-slate-600">
-            Add the basics now, or skip and come back later.
-          </p>
-        </div>
+    <PatientPage>
+      <div className="mx-auto w-full max-w-4xl space-y-5">
+        <PatientTopBar
+          title="Build your profile"
+          subtitle="Add the details that make later handoff and treatment safer."
+          backHref="/"
+        />
 
-        <form className="space-y-4" onSubmit={handleSubmit}>
-          <label className="block space-y-2">
-            <span className="text-sm font-medium text-slate-700">Blood Group</span>
-            <input
-              type="text"
-              value={bloodGroup}
-              onChange={(event) => setBloodGroup(event.target.value)}
-              className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-              placeholder="e.g. O+"
-            />
-          </label>
+        <PatientCard className="p-5 sm:p-6">
+          <form className="space-y-4" onSubmit={handleSubmit}>
+            {fields.map((field) => (
+              <label key={field.label} className="block space-y-2">
+                <PatientSectionTitle className="font-cr-body text-[14px] font-medium">
+                  {field.label}
+                </PatientSectionTitle>
+                <input
+                  type="text"
+                  value={field.value}
+                  onChange={(event) => field.setValue(event.target.value)}
+                  className={patientInputClass()}
+                  placeholder={field.placeholder}
+                />
+              </label>
+            ))}
 
-          <label className="block space-y-2">
-            <span className="text-sm font-medium text-slate-700">Allergies</span>
-            <input
-              type="text"
-              value={allergies}
-              onChange={(event) => setAllergies(event.target.value)}
-              className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-              placeholder="e.g. peanuts, penicillin"
-            />
-          </label>
+            {error ? (
+              <div className="rounded-[16px] border border-cr-coral/25 bg-[#fff1ee] px-4 py-3 text-sm text-cr-coral">
+                {error}
+              </div>
+            ) : null}
 
-          <label className="block space-y-2">
-            <span className="text-sm font-medium text-slate-700">Medications</span>
-            <input
-              type="text"
-              value={medications}
-              onChange={(event) => setMedications(event.target.value)}
-              className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-              placeholder="e.g. metformin, vitamin D"
-            />
-          </label>
-
-          <label className="block space-y-2">
-            <span className="text-sm font-medium text-slate-700">
-              Past Conditions
-            </span>
-            <input
-              type="text"
-              value={pastConditions}
-              onChange={(event) => setPastConditions(event.target.value)}
-              className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-              placeholder="e.g. asthma, hypertension"
-            />
-          </label>
-
-          <label className="block space-y-2">
-            <span className="text-sm font-medium text-slate-700">
-              Emergency Contact Name
-            </span>
-            <input
-              type="text"
-              value={emergencyContactName}
-              onChange={(event) => setEmergencyContactName(event.target.value)}
-              className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-              placeholder="Full name"
-            />
-          </label>
-
-          <label className="block space-y-2">
-            <span className="text-sm font-medium text-slate-700">
-              Emergency Contact Phone
-            </span>
-            <input
-              type="tel"
-              value={emergencyContactPhone}
-              onChange={(event) => setEmergencyContactPhone(event.target.value)}
-              className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-              placeholder="+234..."
-            />
-          </label>
-
-          {error ? (
-            <p className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">
-              {error}
-            </p>
-          ) : null}
-
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="flex-1 rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-70"
-            >
-              {isSubmitting ? "Saving..." : "Save Profile"}
-            </button>
-            <button
-              type="button"
-              onClick={handleSkip}
-              className="flex-1 rounded-2xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-            >
-              Skip for now
-            </button>
-          </div>
-        </form>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <PatientButton type="submit" disabled={isSubmitting}>
+                {isSubmitting ? "Saving..." : "Save profile"}
+              </PatientButton>
+              <PatientButton type="button" tone="secondary" onClick={handleSkip}>
+                Skip for now
+              </PatientButton>
+            </div>
+          </form>
+        </PatientCard>
       </div>
-    </main>
+    </PatientPage>
   );
 }

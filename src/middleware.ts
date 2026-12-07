@@ -5,7 +5,6 @@ import { updateSession } from "@/lib/supabase/middleware";
 const patientProtectedPrefixes = [
   "/dashboard",
   "/onboarding/profile",
-  "/chat",
   "/providers",
   "/access-codes",
   "/history",

@@ -2,6 +2,13 @@
 
 import { useEffect, useState } from "react";
 
+import { ProviderShell } from "@/components/layout/ProviderShell";
+import { Alert } from "@/components/ui/Alert";
+import { Badge } from "@/components/ui/Badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { LoadingDots } from "@/components/ui/LoadingDots";
+import { PageHeader } from "@/components/ui/PageHeader";
+
 interface HealthResponse {
   status: string;
   environment: string;
@@ -32,32 +39,7 @@ interface AiHealthResponse {
 }
 
 function StatusBadge({ ok, label }: { ok: boolean; label: string }) {
-  return (
-    <span
-      className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${
-        ok
-          ? "bg-emerald-100 text-emerald-700"
-          : "bg-rose-100 text-rose-700"
-      }`}
-    >
-      {label}
-    </span>
-  );
-}
-
-function InfoCard({
-  title,
-  children,
-}: Readonly<{
-  title: string;
-  children: React.ReactNode;
-}>) {
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-      <div className="mt-4 space-y-3 text-sm text-slate-600">{children}</div>
-    </section>
-  );
+  return <Badge variant={ok ? "success" : "danger"}>{label}</Badge>;
 }
 
 async function fetchJson<T>(path: string) {
@@ -115,140 +97,146 @@ export default function SetupCheckPage() {
 
   if (error) {
     return (
-      <main className="mx-auto min-h-screen w-full max-w-4xl px-6 py-10">
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-rose-700">
-          {error}
-        </div>
-      </main>
+      <ProviderShell title="CareRoute Setup" subtitle="Diagnostics">
+        <Alert variant="danger">{error}</Alert>
+      </ProviderShell>
     );
   }
 
   if (!health || !aiHealth) {
     return (
-      <main className="mx-auto min-h-screen w-full max-w-4xl px-6 py-10">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 text-slate-600 shadow-sm">
-          Loading setup checks...
-        </div>
-      </main>
+      <ProviderShell title="CareRoute Setup" subtitle="Diagnostics">
+        <Card className="p-6">
+          <LoadingDots label="Loading setup checks" />
+        </Card>
+      </ProviderShell>
     );
   }
 
   const envEntries = Object.entries(health.env);
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-6xl px-6 py-10">
-      <div className="mb-8 space-y-2">
-        <h1 className="text-3xl font-semibold tracking-tight text-slate-900">
-          Setup Check
-        </h1>
-        <p className="max-w-2xl text-sm leading-6 text-slate-600">
-          Internal development status for CareRoute environment, Supabase
-          connectivity, and AI provider readiness.
-        </p>
-      </div>
+    <ProviderShell title="CareRoute Setup" subtitle="Diagnostics">
+      <div className="space-y-6">
+        <PageHeader
+          eyebrow="Internal status"
+          title="Setup check"
+          description="Development status for environment variables, Supabase connectivity, and AI provider readiness."
+        />
 
-      <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-        <InfoCard title="Environment">
-          <div className="flex items-center justify-between gap-3">
-            <span>App Environment</span>
-            <StatusBadge ok={health.status === "ok"} label={health.environment} />
-          </div>
-          <div className="space-y-2">
-            {envEntries.map(([name, present]) => (
-              <div
-                key={name}
-                className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2"
-              >
-                <span className="font-mono text-xs text-slate-700">{name}</span>
-                <StatusBadge ok={present} label={present ? "Present" : "Missing"} />
+        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+          <Card className="p-5">
+            <CardHeader>
+              <CardTitle>Environment</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-muted-foreground">App environment</span>
+                <StatusBadge ok={health.status === "ok"} label={health.environment} />
               </div>
-            ))}
-          </div>
-        </InfoCard>
+              <div className="space-y-2">
+                {envEntries.map(([name, present]) => (
+                  <div
+                    key={name}
+                    className="flex items-center justify-between gap-3 rounded-2xl bg-panel-alt px-3 py-3"
+                  >
+                    <span className="font-mono text-xs text-foreground">{name}</span>
+                    <StatusBadge ok={present} label={present ? "Present" : "Missing"} />
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
 
-        <InfoCard title="Supabase Connection">
-          <div className="flex items-center justify-between gap-3">
-            <span>Admin Connection</span>
-            <StatusBadge
-              ok={health.supabase.connected}
-              label={health.supabase.connected ? "Connected" : "Failed"}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <span>Provider Count</span>
-            <span className="text-lg font-semibold text-slate-900">
-              {health.supabase.providerCount}
-            </span>
-          </div>
-          {health.supabase.error ? (
-            <p className="rounded-xl bg-rose-50 px-3 py-2 text-rose-700">
-              {health.supabase.error}
-            </p>
-          ) : null}
-          <p className="text-xs text-slate-500">
-            Checked at {new Date(health.timestamp).toLocaleString()}
-          </p>
-        </InfoCard>
+          <Card className="p-5">
+            <CardHeader>
+              <CardTitle>Supabase connection</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-muted-foreground">Admin connection</span>
+                <StatusBadge
+                  ok={health.supabase.connected}
+                  label={health.supabase.connected ? "Connected" : "Failed"}
+                />
+              </div>
+              <div className="rounded-2xl bg-panel-alt px-4 py-3">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                  Provider count
+                </p>
+                <p className="mt-2 text-2xl font-semibold text-foreground">
+                  {health.supabase.providerCount}
+                </p>
+              </div>
+              {health.supabase.error ? (
+                <Alert variant="danger">{health.supabase.error}</Alert>
+              ) : null}
+              <p className="text-xs text-muted-foreground">
+                Checked at {new Date(health.timestamp).toLocaleString()}
+              </p>
+            </CardContent>
+          </Card>
 
-        <InfoCard title="Google / Gemma Status">
-          <div className="flex items-center justify-between gap-3">
-            <span>Configured</span>
-            <StatusBadge
-              ok={aiHealth.google.configured}
-              label={aiHealth.google.configured ? "Yes" : "No"}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <span>Connection</span>
-            <StatusBadge
-              ok={aiHealth.google.connected}
-              label={aiHealth.google.connected ? "Connected" : "Failed"}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <span>Model</span>
-            <span className="font-mono text-xs text-slate-700">
-              {aiHealth.google.model}
-            </span>
-          </div>
-          {aiHealth.google.error ? (
-            <p className="rounded-xl bg-rose-50 px-3 py-2 text-rose-700">
-              {aiHealth.google.error}
-            </p>
-          ) : null}
-        </InfoCard>
+          <Card className="p-5">
+            <CardHeader>
+              <CardTitle>Google / Gemma</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-muted-foreground">Configured</span>
+                <StatusBadge
+                  ok={aiHealth.google.configured}
+                  label={aiHealth.google.configured ? "Yes" : "No"}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-muted-foreground">Connection</span>
+                <StatusBadge
+                  ok={aiHealth.google.connected}
+                  label={aiHealth.google.connected ? "Connected" : "Failed"}
+                />
+              </div>
+              <div className="rounded-2xl bg-panel-alt px-4 py-3 font-mono text-xs text-foreground">
+                {aiHealth.google.model}
+              </div>
+              {aiHealth.google.error ? (
+                <Alert variant="danger">{aiHealth.google.error}</Alert>
+              ) : null}
+            </CardContent>
+          </Card>
 
-        <InfoCard title="Groq Status">
-          <div className="flex items-center justify-between gap-3">
-            <span>Configured</span>
-            <StatusBadge
-              ok={aiHealth.groq.configured}
-              label={aiHealth.groq.configured ? "Yes" : "No"}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <span>Connection</span>
-            <StatusBadge
-              ok={aiHealth.groq.connected}
-              label={aiHealth.groq.connected ? "Connected" : "Failed"}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <span>Model</span>
-            <span className="font-mono text-xs text-slate-700">
-              {aiHealth.groq.model}
-            </span>
-          </div>
-          {aiHealth.groq.error ? (
-            <p className="rounded-xl bg-rose-50 px-3 py-2 text-rose-700">
-              {aiHealth.groq.error}
-            </p>
-          ) : null}
-          <p className="text-xs text-slate-500">
-            Checked at {new Date(aiHealth.timestamp).toLocaleString()}
-          </p>
-        </InfoCard>
+          <Card className="p-5 md:col-span-2 xl:col-span-1">
+            <CardHeader>
+              <CardTitle>Groq</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-muted-foreground">Configured</span>
+                <StatusBadge
+                  ok={aiHealth.groq.configured}
+                  label={aiHealth.groq.configured ? "Yes" : "No"}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-muted-foreground">Connection</span>
+                <StatusBadge
+                  ok={aiHealth.groq.connected}
+                  label={aiHealth.groq.connected ? "Connected" : "Failed"}
+                />
+              </div>
+              <div className="rounded-2xl bg-panel-alt px-4 py-3 font-mono text-xs text-foreground">
+                {aiHealth.groq.model}
+              </div>
+              {aiHealth.groq.error ? (
+                <Alert variant="danger">{aiHealth.groq.error}</Alert>
+              ) : null}
+              <p className="text-xs text-muted-foreground">
+                Checked at {new Date(aiHealth.timestamp).toLocaleString()}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
       </div>
-    </main>
+    </ProviderShell>
   );
 }

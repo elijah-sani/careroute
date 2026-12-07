@@ -1,31 +1,83 @@
+@import url('https://fonts.googleapis.com/css2?family=Albert+Sans:wght@300;400;500&family=DM+Serif+Display&family=Fraunces:ital,opsz,wght@0,9..144,100..900;1,9..144,100..900&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@300;400;500;600&display=swap');
 @import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
 
 :root {
-  --background: #f8fcfa;
-  --foreground: #0f172a;
-  --primary: #0f9f6e;
-  --primary-foreground: #ffffff;
-  --surface: #ffffff;
-  --muted: #e6f4ee;
-  --border: #d4e9df;
+  --background: #f7f4ed;
+  --foreground: #17313a;
+  --panel: #fffdf8;
+  --panel-alt: #edf4ef;
+  --muted-foreground: #67808a;
+  --line: #dbe5de;
+  --line-strong: #c5d2ca;
+  --primary: #17694e;
+  --primary-strong: #0f523d;
+  --primary-foreground: #f8fffc;
+  --primary-soft: #ddf1e6;
+  --accent: #56b68f;
+  --accent-strong: #217554;
+  --accent-soft: #e8f7ee;
+  --info: #7ba6b7;
+  --warning: #b8873f;
+  --warning-strong: #8e6123;
+  --warning-soft: #f8eedf;
+  --danger: #d95f5f;
+  --danger-strong: #af3f3f;
+  --danger-soft: #fdecec;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-panel: var(--panel);
+  --color-panel-alt: var(--panel-alt);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
   --color-primary: var(--primary);
+  --color-primary-strong: var(--primary-strong);
   --color-primary-foreground: var(--primary-foreground);
-  --color-surface: var(--surface);
-  --color-muted: var(--muted);
-  --color-border: var(--border);
-  --font-sans: "Segoe UI", Arial, Helvetica, sans-serif;
+  --color-primary-soft: var(--primary-soft);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-info: var(--info);
+  --color-warning: var(--warning);
+  --color-warning-strong: var(--warning-strong);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-strong: var(--danger-strong);
+  --color-danger-soft: var(--danger-soft);
+  --font-sans: "Aptos", "Segoe UI Variable", "Segoe UI", "Inter", system-ui, sans-serif;
   --font-mono: "Cascadia Code", "Fira Code", Consolas, monospace;
+  --color-cr-canvas: #fff6f0;
+  --color-cr-ink: #2b211b;
+  --color-cr-ink-secondary: #6b5d50;
+  --color-cr-ink-muted: #948676;
+  --color-cr-teal: #1f6f5c;
+  --color-cr-marigold: #e8a33d;
+  --color-cr-coral: #e1553f;
+  --color-cr-sand: #f3e9dc;
+  --color-cr-sand-deep: #f0e4d4;
+  --color-cr-sand-light: #f6efe4;
+  --color-cr-success-bg: #e1f5ee;
+  --color-cr-success-text: #085041;
+  --font-cr-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-cr-body: "Inter", "Aptos", "Segoe UI", system-ui, sans-serif;
+  --font-cr-mono: "IBM Plex Mono", "Cascadia Code", Consolas, monospace;
+}
+
+html {
+  min-height: 100%;
+  background: var(--background);
 }
 
 body {
-  background: var(--background);
+  min-height: 100vh;
+  background: transparent;
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+  line-height: 1.5;
 }
 
 a {
@@ -34,10 +86,226 @@ a {
 }
 
 * {
-  border-color: var(--border);
+  border-color: var(--line);
+  box-sizing: border-box;
+}
+
+*:focus-visible {
+  outline: none;
 }
 
 ::selection {
-  background: #bbf7d0;
-  color: #052e16;
+  background: #cce7da;
+  color: #103327;
 }
+
+.loading-dots {
+  display: inline-flex;
+  gap: 0.2rem;
+}
+
+.loading-dots span {
+  width: 0.35rem;
+  height: 0.35rem;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.25;
+  animation: careRouteDotPulse 1.2s infinite ease-in-out;
+}
+
+.loading-dots span:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.loading-dots span:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+@keyframes careRouteDotPulse {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 0.9;
+    transform: translateY(-1px);
+  }
+}
+
+.cr-page {
+  min-height: 100vh;
+  background: 
+    radial-gradient(circle at top left, rgba(86, 182, 143, 0.12), transparent 28%),
+    radial-gradient(circle at bottom right, rgba(123, 166, 183, 0.1), transparent 24%),
+    radial-gradient(circle at 50% 120%, rgba(31, 111, 92, 0.55) 0%, rgba(31, 111, 92, 0.15) 45%, transparent 70%),
+    var(--color-cr-canvas);
+  background-size: 100% 130%;
+  background-repeat: no-repeat;
+  animation: crGradientShift 10s ease-in-out infinite;
+  color: var(--color-cr-ink);
+  font-family: var(--font-cr-body);
+}
+
+.cr-page.no-gradient {
+  background: var(--color-cr-canvas) !important;
+  background-size: auto !important;
+  animation: none !important;
+}
+
+@keyframes crGradientShift {
+  0% {
+    background-position: 50% 100%;
+  }
+  50% {
+    background-position: 50% 85%;
+  }
+  100% {
+    background-position: 50% 100%;
+  }
+}
+
+.cr-card {
+  border: 0.5px solid var(--color-cr-sand-deep);
+  background: #fff;
+  border-radius: 18px;
+}
+
+.cr-orb-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  transform: scale(1);
+  animation: crListeningPulse 2.2s ease-in-out infinite;
+}
+
+.cr-wave-bar {
+  width: 4px;
+  border-radius: 9999px;
+  background: var(--color-cr-teal);
+  animation: crWavePulse 1s ease-in-out infinite;
+}
+
+.cr-thinking-dot {
+  animation: crThinkingOrbit 2s linear infinite;
+}
+
+.cr-thread-path {
+  stroke: rgba(31, 111, 92, 0.35);
+  stroke-width: 2;
+  fill: none;
+  stroke-linecap: round;
+}
+
+@keyframes crListeningPulse {
+  0%,
+  100% {
+    opacity: 0.82;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+}
+
+@keyframes crWavePulse {
+  0%,
+  100% {
+    transform: scaleY(0.72);
+    opacity: 0.6;
+  }
+  50% {
+    transform: scaleY(1.15);
+    opacity: 1;
+  }
+}
+
+@keyframes crThinkingOrbit {
+  from {
+    transform: rotate(0deg) translateX(40px) rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg) translateX(40px) rotate(-360deg);
+  }
+}
+
+.cr-bounce-arrow {
+  animation: crBounceArrow 1.6s ease-in-out infinite;
+}
+
+@keyframes crBounceArrow {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes crSpinClockwise {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes crSpinCounterClockwise {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+@keyframes crPulseVisualizer {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+}
+
+@keyframes crVoicePulseFast {
+  0%, 100% {
+    transform: scale(0.95);
+  }
+  50% {
+    transform: scale(1.05);
+  }
+}
+
+/* Modern premium scrollbar styling */
+.cr-scrollbar-premium::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.cr-scrollbar-premium::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cr-scrollbar-premium::-webkit-scrollbar-thumb {
+  background-color: rgba(31, 111, 92, 0.25);
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background-clip: padding-box;
+  transition: background-color 0.2s ease;
+}
+
+.cr-scrollbar-premium::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(31, 111, 92, 0.5);
+}
+
+.cr-scrollbar-premium {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(31, 111, 92, 0.25) transparent;
+}
+

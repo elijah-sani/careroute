@@ -91,16 +91,64 @@ create table if not exists public.providers (
   updated_at timestamptz not null default now()
 );
 
+-- Chat sessions: lightweight container (messages stored in chat_messages)
 create table if not exists public.chat_sessions (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  messages jsonb not null default '[]'::jsonb,
+  title text not null default 'Untitled Triage Session',
   complaint_summary text,
   urgency_level urgency_level not null default 'low',
   suggested_service_tags text[] not null default '{}',
   status chat_status not null default 'active',
+  provider_id uuid references public.providers(id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
+);
+
+-- Migrate existing sessions: drop old messages blob (safe with if exists)
+alter table public.chat_sessions drop column if exists messages;
+
+-- Add title column to existing sessions if not present
+alter table public.chat_sessions
+  add column if not exists title text not null default 'Untitled Triage Session';
+
+-- Add provider_id to existing sessions if not present
+alter table public.chat_sessions
+  add column if not exists provider_id uuid
+    references public.providers(id)
+    on delete set null;
+
+-- Chat messages: one row per message, supports tree-based branching
+create table if not exists public.chat_messages (
+  id uuid primary key default gen_random_uuid(),
+  session_id uuid not null references public.chat_sessions(id) on delete cascade,
+  parent_message_id uuid references public.chat_messages(id) on delete cascade, -- nullable for root messages
+  role text not null check (role in ('user', 'assistant', 'tool')),
+  content text not null,
+  audio_url text,             -- relative private storage path (voice-notes/{session_id}/{message_id}.webm)
+  image_url text,             -- relative private storage path (symptom-images/{session_id}/{message_id}.jpg)
+  duration text,              -- voice note length display string e.g. "00:34"
+  volume_points jsonb,        -- waveform frequency array for voice note visualizer
+  safety_warning boolean not null default false,
+  safety_message text,        -- populated only when safety_warning = true
+  safety_category text check (safety_category in ('none', 'medical_emergency', 'mental_health_crisis')) default 'none',
+  patient_safety_message text,
+  flagged boolean not null default false,
+  tool_calls jsonb,           -- list of tool call requests [{ name, arguments, id }] — populated for role=assistant
+  tool_call_id text,          -- links a role=tool result message back to its call node
+  created_at timestamptz not null default now()
+);
+
+-- Reminders: per-message reminders with separate user and system branch flags
+create table if not exists public.reminders (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  originating_message_id uuid not null references public.chat_messages(id) on delete cascade,
+  reminder_text text not null,
+  time_schedule text not null,
+  user_enabled boolean not null default true,   -- patient-managed toggle (explicit ON/OFF)
+  branch_active boolean not null default true,  -- system-managed: true when this message is in the active branch path
+  created_at timestamptz not null default now()
 );
 
 create table if not exists public.provider_matches (
@@ -172,6 +220,7 @@ create table if not exists public.notifications (
   created_at timestamptz not null default now()
 );
 
+-- Indexes
 create index if not exists providers_category_idx
   on public.providers (category);
 
@@ -190,6 +239,21 @@ create index if not exists providers_lat_lng_idx
 create index if not exists chat_sessions_user_id_idx
   on public.chat_sessions (user_id);
 
+create index if not exists chat_messages_session_idx
+  on public.chat_messages (session_id);
+
+create index if not exists chat_messages_parent_idx
+  on public.chat_messages (parent_message_id);
+
+create index if not exists chat_messages_created_idx
+  on public.chat_messages (session_id, created_at);
+
+create index if not exists reminders_user_id_idx
+  on public.reminders (user_id);
+
+create index if not exists reminders_message_idx
+  on public.reminders (originating_message_id);
+
 create index if not exists access_codes_code_idx
   on public.access_codes (code);
 
@@ -205,6 +269,7 @@ create index if not exists prescribed_medications_user_id_idx
 create index if not exists notifications_user_id_idx
   on public.notifications (user_id);
 
+-- Updated-at triggers
 create or replace trigger set_profiles_updated_at
 before update on public.profiles
 for each row

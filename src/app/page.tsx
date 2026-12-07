@@ -1,39 +1,88 @@
-import Link from "next/link";
+import { PatientVoiceHome } from "@/components/patient/PatientVoiceHome";
+import { createClient } from "@/lib/supabase/server";
 
-export default function HomePage() {
+function formatVisitDate(value: string) {
+  return new Date(value).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+export default async function HomePage() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    const { count: providerCount } = await supabase
+      .from("providers")
+      .select("*", { count: "exact", head: true })
+      .eq("is_verified", true);
+
+    return (
+      <PatientVoiceHome
+        isAuthenticated={false}
+        recentVisits={[]}
+        activeAccessCodeCount={0}
+        nearbyProviderCount={providerCount ?? 0}
+        unreadNotificationCount={0}
+        newVisitCount={0}
+      />
+    );
+  }
+
+  const [profileResult, visitsResult, accessCodesResult, providersResult, notificationsResult, visitsCountResult] =
+    await Promise.all([
+      supabase
+        .from("profiles")
+        .select("full_name")
+        .eq("id", user.id)
+        .maybeSingle(),
+      supabase
+        .from("visit_records")
+        .select("id, diagnosis, assessment, recorded_at")
+        .eq("user_id", user.id)
+        .order("recorded_at", { ascending: false })
+        .limit(3),
+      supabase
+        .from("access_codes")
+        .select("*", { count: "exact", head: true })
+        .eq("user_id", user.id)
+        .eq("is_active", true),
+      supabase
+        .from("providers")
+        .select("*", { count: "exact", head: true })
+        .eq("is_verified", true),
+      supabase
+        .from("notifications")
+        .select("*", { count: "exact", head: true })
+        .eq("user_id", user.id)
+        .eq("is_read", false),
+      supabase
+        .from("visit_records")
+        .select("*", { count: "exact", head: true })
+        .eq("user_id", user.id),
+    ]);
+
+  const recentVisits =
+    visitsResult.data?.map((visit) => ({
+      id: visit.id,
+      title: visit.diagnosis?.trim() || "Recorded care visit",
+      subtitle: visit.assessment?.trim() || "Visit details will appear here once providers record them.",
+      detail: formatVisitDate(visit.recorded_at),
+    })) ?? [];
+
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-5xl flex-col justify-center px-6 py-16">
-      <div className="max-w-2xl space-y-6">
-        <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-sm font-medium text-emerald-700">
-          CareRoute
-        </span>
-        <div className="space-y-3">
-          <h1 className="text-4xl font-semibold tracking-tight text-slate-900 sm:text-5xl">
-            CareRoute
-          </h1>
-          <p className="text-lg text-emerald-700">
-            Right care. Right place. Right time.
-          </p>
-          <p className="max-w-xl text-base leading-7 text-slate-600">
-            Navigate symptoms, connect to nearby providers, and keep visit
-            records in one secure healthcare workflow.
-          </p>
-        </div>
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <Link
-            href="/login"
-            className="inline-flex items-center justify-center rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700"
-          >
-            Continue as Patient
-          </Link>
-          <Link
-            href="/provider/login"
-            className="inline-flex items-center justify-center rounded-xl border border-emerald-200 bg-white px-5 py-3 text-sm font-semibold text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50"
-          >
-            Continue as Provider
-          </Link>
-        </div>
-      </div>
-    </main>
+    <PatientVoiceHome
+      isAuthenticated
+      recentVisits={recentVisits}
+      activeAccessCodeCount={accessCodesResult.count ?? 0}
+      nearbyProviderCount={providersResult.count ?? 0}
+      unreadNotificationCount={notificationsResult.count ?? 0}
+      newVisitCount={visitsCountResult.count ?? 0}
+      profileName={profileResult.data?.full_name ?? null}
+    />
   );
 }

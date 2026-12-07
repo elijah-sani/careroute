@@ -1,23 +1,87 @@
+import { redirect } from "next/navigation";
+
+import { PatientPage, PatientTopBar } from "@/components/patient/PatientPrimitives";
+import {
+  PatientProvidersView,
+  type ProviderResultItem,
+} from "@/components/patient/PatientProvidersView";
+import { createClient } from "@/lib/supabase/server";
+
 interface ProvidersPageProps {
   searchParams: Promise<{
     session_id?: string;
+    emergency?: string;
   }>;
 }
 
 export default async function ProvidersPage({ searchParams }: ProvidersPageProps) {
-  const { session_id } = await searchParams;
+  const { session_id, emergency } = await searchParams;
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const emergencyMode = emergency === "1";
+
+  const [sessionResult, providersResult] = await Promise.all([
+    session_id
+      ? supabase
+          .from("chat_sessions")
+          .select("complaint_summary, urgency_level, suggested_service_tags")
+          .eq("id", session_id)
+          .eq("user_id", user.id)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    supabase
+      .from("providers")
+      .select("id, name, category, address, services, phone, whatsapp, is_open, latitude, longitude")
+      .eq("is_verified", true)
+      .order("is_open", { ascending: false }),
+  ]);
+
+  const providers: ProviderResultItem[] =
+    providersResult.data
+      ?.filter((provider) =>
+        emergencyMode ? provider.services.includes("emergency_care") : true,
+      )
+      .map((provider) => ({
+        id: provider.id,
+        name: provider.name,
+        category: provider.category,
+        address: provider.address,
+        services: provider.services,
+        phone: provider.phone,
+        whatsapp: provider.whatsapp,
+        isOpen: provider.is_open,
+        latitude: provider.latitude,
+        longitude: provider.longitude,
+      })) ?? [];
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-3xl px-6 py-12">
-      <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h1 className="text-3xl font-semibold text-slate-900">Provider Results</h1>
-        <p className="text-sm text-slate-600">
-          Session ID: {session_id || "No session provided"}
-        </p>
-        <p className="text-sm text-slate-700">
-          Provider matching will be built next.
-        </p>
+    <PatientPage>
+      <div className="mx-auto w-full max-w-5xl space-y-5">
+        <PatientTopBar
+          title={emergencyMode ? "Emergency care" : "Provider results"}
+          subtitle={
+            emergencyMode
+              ? "Bypass regular matching and move straight to emergency-capable care."
+              : "Review care locations after your intake summary is complete."
+          }
+          backHref="/?mode=chat"
+        />
+        <PatientProvidersView
+          sessionId={session_id}
+          emergency={emergencyMode}
+          summary={sessionResult.data?.complaint_summary}
+          urgency={sessionResult.data?.urgency_level}
+          serviceTags={sessionResult.data?.suggested_service_tags ?? []}
+          providers={providers}
+        />
       </div>
-    </main>
+    </PatientPage>
   );
 }

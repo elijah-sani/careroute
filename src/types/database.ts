@@ -119,35 +119,138 @@ export interface Database {
         Row: {
           id: string;
           user_id: string;
-          messages: Json;
+          title: string;
           complaint_summary: string | null;
           urgency_level: UrgencyLevel;
           suggested_service_tags: string[];
           status: ChatStatus;
+          provider_id: string | null;
           created_at: string;
           updated_at: string;
         };
         Insert: {
           id?: string;
           user_id: string;
-          messages?: Json;
+          title?: string;
           complaint_summary?: string | null;
           urgency_level?: UrgencyLevel;
           suggested_service_tags?: string[];
           status?: ChatStatus;
+          provider_id?: string | null;
           created_at?: string;
           updated_at?: string;
         };
         Update: {
           id?: string;
           user_id?: string;
-          messages?: Json;
+          title?: string;
           complaint_summary?: string | null;
           urgency_level?: UrgencyLevel;
           suggested_service_tags?: string[];
           status?: ChatStatus;
+          provider_id?: string | null;
           created_at?: string;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      chat_messages: {
+        Row: {
+          id: string;
+          session_id: string;
+          parent_message_id: string | null;
+          role: "user" | "assistant" | "tool";
+          content: string;
+          audio_url: string | null;
+          image_url: string | null;
+          duration: string | null;
+          volume_points: number[] | null;
+          safety_warning: boolean;
+          safety_message: string | null;
+          safety_category: "none" | "medical_emergency" | "mental_health_crisis" | null;
+          patient_safety_message: string | null;
+          flagged: boolean;
+          tool_calls: Json | null;
+          tool_call_id: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          session_id: string;
+          parent_message_id?: string | null;
+          role: "user" | "assistant" | "tool";
+          content: string;
+          audio_url?: string | null;
+          image_url?: string | null;
+          duration?: string | null;
+          volume_points?: number[] | null;
+          safety_warning?: boolean;
+          safety_message?: string | null;
+          safety_category?: "none" | "medical_emergency" | "mental_health_crisis" | null;
+          patient_safety_message?: string | null;
+          flagged?: boolean;
+          tool_calls?: Json | null;
+          tool_call_id?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          session_id?: string;
+          parent_message_id?: string | null;
+          role?: "user" | "assistant" | "tool";
+          content?: string;
+          audio_url?: string | null;
+          image_url?: string | null;
+          duration?: string | null;
+          volume_points?: number[] | null;
+          safety_warning?: boolean;
+          safety_message?: string | null;
+          safety_category?: "none" | "medical_emergency" | "mental_health_crisis" | null;
+          patient_safety_message?: string | null;
+          flagged?: boolean;
+          tool_calls?: Json | null;
+          tool_call_id?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "chat_messages_session_id_fkey";
+            columns: ["session_id"];
+            referencedRelation: "chat_sessions";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
+      reminders: {
+        Row: {
+          id: string;
+          user_id: string;
+          originating_message_id: string;
+          reminder_text: string;
+          time_schedule: string;
+          user_enabled: boolean;
+          branch_active: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          originating_message_id: string;
+          reminder_text: string;
+          time_schedule: string;
+          user_enabled?: boolean;
+          branch_active?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          originating_message_id?: string;
+          reminder_text?: string;
+          time_schedule?: string;
+          user_enabled?: boolean;
+          branch_active?: boolean;
+          created_at?: string;
         };
         Relationships: [];
       };

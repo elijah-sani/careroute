@@ -4,6 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { AuthShell } from "@/components/layout/AuthShell";
+import { Alert } from "@/components/ui/Alert";
+import { Button, buttonClasses } from "@/components/ui/Button";
+import { FormField } from "@/components/ui/FormField";
+import { Input } from "@/components/ui/Input";
 import { createClient } from "@/lib/supabase/client";
 
 export default function SignupPage() {
@@ -93,96 +98,72 @@ export default function SignupPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md items-center px-6 py-12">
-      <div className="w-full rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="mb-6 space-y-2">
-          <h1 className="text-3xl font-semibold text-slate-900">Patient Signup</h1>
-          <p className="text-sm text-slate-600">
-            Create your CareRoute patient account to continue.
-          </p>
-        </div>
-
-        <form className="space-y-4" onSubmit={handleSubmit}>
-          <label className="block space-y-2">
-            <span className="text-sm font-medium text-slate-700">Full Name</span>
-            <input
-              type="text"
-              value={fullName}
-              onChange={(event) => setFullName(event.target.value)}
-              className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-              placeholder="Jane Doe"
-              autoComplete="name"
-            />
-          </label>
-
-          <label className="block space-y-2">
-            <span className="text-sm font-medium text-slate-700">Email</span>
-            <input
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-              placeholder="you@example.com"
-              autoComplete="email"
-            />
-          </label>
-
-          <label className="block space-y-2">
-            <span className="text-sm font-medium text-slate-700">Password</span>
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-              placeholder="Create a password"
-              autoComplete="new-password"
-            />
-          </label>
-
-          <label className="block space-y-2">
-            <span className="text-sm font-medium text-slate-700">
-              Confirm Password
-            </span>
-            <input
-              type="password"
-              value={confirmPassword}
-              onChange={(event) => setConfirmPassword(event.target.value)}
-              className="w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-              placeholder="Confirm your password"
-              autoComplete="new-password"
-            />
-          </label>
-
-          {error ? (
-            <p className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">
-              {error}
-            </p>
-          ) : null}
-
-          {success ? (
-            <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-              {success}
-            </p>
-          ) : null}
-
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="w-full rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-70"
-          >
-            {isSubmitting ? "Creating account..." : "Create Patient Account"}
-          </button>
-        </form>
-
-        <div className="mt-6 flex flex-col gap-2 text-sm text-slate-600">
-          <Link href="/login" className="font-medium text-emerald-700">
+    <AuthShell
+      title="Patient signup"
+      description="Create your CareRoute patient account to begin a guided care journey."
+      footer={
+        <div className="flex flex-col gap-3 text-sm">
+          <Link href="/login" className="font-semibold text-primary-strong">
             Already have an account? Sign in
           </Link>
-          <Link href="/provider/signup" className="font-medium text-slate-700">
+          <Link href="/provider/signup" className={buttonClasses({ variant: "ghost" })}>
             Create a provider account instead
           </Link>
         </div>
-      </div>
-    </main>
+      }
+    >
+      <form className="space-y-4" onSubmit={handleSubmit}>
+        <FormField label="Full name" htmlFor="fullName">
+          <Input
+            id="fullName"
+            type="text"
+            value={fullName}
+            onChange={(event) => setFullName(event.target.value)}
+            placeholder="Jane Doe"
+            autoComplete="name"
+          />
+        </FormField>
+
+        <FormField label="Email" htmlFor="email">
+          <Input
+            id="email"
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="you@example.com"
+            autoComplete="email"
+          />
+        </FormField>
+
+        <FormField label="Password" htmlFor="password">
+          <Input
+            id="password"
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            placeholder="Create a password"
+            autoComplete="new-password"
+          />
+        </FormField>
+
+        <FormField label="Confirm password" htmlFor="confirmPassword">
+          <Input
+            id="confirmPassword"
+            type="password"
+            value={confirmPassword}
+            onChange={(event) => setConfirmPassword(event.target.value)}
+            placeholder="Confirm your password"
+            autoComplete="new-password"
+          />
+        </FormField>
+
+        {error ? <Alert variant="danger">{error}</Alert> : null}
+        {success ? <Alert variant="success">{success}</Alert> : null}
+
+        <Button type="submit" fullWidth size="lg" disabled={isSubmitting}>
+          {isSubmitting ? "Creating account..." : "Create patient account"}
+        </Button>
+      </form>
+    </AuthShell>
   );
 }

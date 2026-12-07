@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 
 import {
-  callGemma,
-  extractGoogleText,
+  callGemmaText,
   getGoogleModel,
 } from "@/lib/ai/google";
 import { callGroqSmallModel, getGroqSmallModel } from "@/lib/ai/groq";
@@ -38,8 +37,7 @@ export async function GET() {
 
   if (googleConfigured) {
     try {
-      const response = await callGemma(GOOGLE_TEST_PROMPT);
-      const rawText = extractGoogleText(response);
+      const rawText = await callGemmaText(GOOGLE_TEST_PROMPT);
       const payload = parseJsonObject(rawText);
 
       if (payload?.status === "ok" && payload.provider === "google") {

@@ -1,6 +1,12 @@
 import Link from "next/link";
+import { ClipboardCheck, KeyRound, LogOut, Store } from "lucide-react";
 import { redirect } from "next/navigation";
 
+import { ProviderShell } from "@/components/layout/ProviderShell";
+import { Badge } from "@/components/ui/Badge";
+import { buttonClasses } from "@/components/ui/Button";
+import { Card, CardContent, CardStat } from "@/components/ui/Card";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function ProviderDashboardPage() {
@@ -24,35 +30,61 @@ export default async function ProviderDashboardPage() {
   }
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-4xl px-6 py-12">
-      <div className="space-y-6 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="space-y-2">
-          <p className="text-sm font-medium text-emerald-700">Provider Dashboard</p>
-          <h1 className="text-3xl font-semibold text-slate-900">
-            {provider.name}
-          </h1>
-          <p className="text-sm text-slate-600">
-            Category: {provider.category} | Status:{" "}
-            {provider.is_open ? "Open" : "Closed"}
-          </p>
+    <ProviderShell>
+      <div className="space-y-6">
+        <PageHeader
+          eyebrow="Provider dashboard"
+          title={provider.name}
+          description="Manage patient handoffs and access-code workflows from a clean provider workspace."
+          action={
+            <Badge variant={provider.is_open ? "success" : "warning"}>
+              {provider.is_open ? "Open" : "Closed"}
+            </Badge>
+          }
+        />
+
+        <div className="grid gap-4 md:grid-cols-3">
+          <CardStat label="Category" value={provider.category} />
+          <CardStat label="Status" value={provider.is_open ? "Accepting patients" : "Currently closed"} tone={provider.is_open ? "accent" : "default"} />
+          <CardStat label="Role" value="Verified prototype provider" />
         </div>
 
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <Link
-            href="/provider/enter-code"
-            className="inline-flex items-center justify-center rounded-2xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700"
-          >
-            Enter Patient Access Code
-          </Link>
-        </div>
+        <Card className="p-6 sm:p-8">
+          <CardContent className="grid gap-4 md:grid-cols-2">
+            <div className="rounded-[24px] bg-panel-alt p-5">
+              <div className="mb-3 flex size-11 items-center justify-center rounded-2xl bg-primary-soft text-primary-strong">
+                <KeyRound className="size-5" />
+              </div>
+              <h2 className="text-lg font-semibold text-foreground">Enter patient access code</h2>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                Use a patient-issued code to open the visit workflow without changing any current access logic.
+              </p>
+              <Link href="/provider/enter-code" className={buttonClasses({ className: "mt-5" })}>
+                Open code entry
+              </Link>
+            </div>
 
-        <Link
-          href="/auth/logout"
-          className="inline-flex w-fit items-center justify-center rounded-2xl border border-rose-200 px-5 py-3 text-sm font-semibold text-rose-700 transition hover:bg-rose-50"
-        >
+            <div className="rounded-[24px] border border-line bg-white p-5">
+              <div className="mb-3 flex size-11 items-center justify-center rounded-2xl bg-accent-soft text-accent-strong">
+                <ClipboardCheck className="size-5" />
+              </div>
+              <h2 className="text-lg font-semibold text-foreground">Provider workspace</h2>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                This dashboard is prepared for future patient matching, records review, and follow-up operations.
+              </p>
+              <div className="mt-5 inline-flex items-center gap-2 rounded-2xl bg-panel-alt px-4 py-3 text-sm text-muted-foreground">
+                <Store className="size-4" />
+                Mobile-friendly provider layout active
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Link href="/auth/logout" className={buttonClasses({ variant: "ghost" })}>
+          <LogOut className="size-4" />
           Logout
         </Link>
       </div>
-    </main>
+    </ProviderShell>
   );
 }
