@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-interface SessionSummary {
+export interface SessionSummary {
   id: string;
   title: string;
   complaint_summary: string | null;
@@ -69,9 +69,7 @@ export function ChatHistoryList({ sessions, initialQuery = "" }: ChatHistoryList
   const router = useRouter();
   const [query, setQuery] = useState(initialQuery);
 
-  useEffect(() => {
-    setQuery(initialQuery);
-  }, [initialQuery]);
+
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();

@@ -13,7 +13,6 @@ import { createClient } from "@/lib/supabase/client";
 
 export default function ProviderLoginPage() {
   const router = useRouter();
-  const supabase = createClient();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -21,6 +20,7 @@ export default function ProviderLoginPage() {
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const supabase = createClient();
     setError("");
 
     if (!email.trim() || !password.trim()) {

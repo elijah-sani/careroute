@@ -23,12 +23,6 @@ interface HealthResponse {
 
 interface AiHealthResponse {
   status: string;
-  google: {
-    configured: boolean;
-    connected: boolean;
-    model: string;
-    error?: string;
-  };
   groq: {
     configured: boolean;
     connected: boolean;
@@ -177,34 +171,6 @@ export default function SetupCheckPage() {
             </CardContent>
           </Card>
 
-          <Card className="p-5">
-            <CardHeader>
-              <CardTitle>Google / Gemma</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm text-muted-foreground">Configured</span>
-                <StatusBadge
-                  ok={aiHealth.google.configured}
-                  label={aiHealth.google.configured ? "Yes" : "No"}
-                />
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm text-muted-foreground">Connection</span>
-                <StatusBadge
-                  ok={aiHealth.google.connected}
-                  label={aiHealth.google.connected ? "Connected" : "Failed"}
-                />
-              </div>
-              <div className="rounded-2xl bg-panel-alt px-4 py-3 font-mono text-xs text-foreground">
-                {aiHealth.google.model}
-              </div>
-              {aiHealth.google.error ? (
-                <Alert variant="danger">{aiHealth.google.error}</Alert>
-              ) : null}
-            </CardContent>
-          </Card>
-
           <Card className="p-5 md:col-span-2 xl:col-span-1">
             <CardHeader>
               <CardTitle>Groq</CardTitle>
@@ -217,13 +183,6 @@ export default function SetupCheckPage() {
                   label={aiHealth.groq.configured ? "Yes" : "No"}
                 />
               </div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm text-muted-foreground">Connection</span>
-                <StatusBadge
-                  ok={aiHealth.groq.connected}
-                  label={aiHealth.groq.connected ? "Connected" : "Failed"}
-                />
-              </div>
               <div className="rounded-2xl bg-panel-alt px-4 py-3 font-mono text-xs text-foreground">
                 {aiHealth.groq.model}
               </div>
@@ -231,7 +190,7 @@ export default function SetupCheckPage() {
                 <Alert variant="danger">{aiHealth.groq.error}</Alert>
               ) : null}
               <p className="text-xs text-muted-foreground">
-                Checked at {new Date(aiHealth.timestamp).toLocaleString()}
+                Checked at {new Date(health.timestamp).toLocaleString()}
               </p>
             </CardContent>
           </Card>

@@ -30,8 +30,12 @@ function matchesPrefix(pathname: string, prefixes: string[]) {
   );
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    if (pathname === "/setup-check" || pathname.startsWith("/api/health") || pathname.startsWith("/api/ai/health")) return NextResponse.next();
+    return pathname.startsWith("/api/") ? NextResponse.json({ error: "Supabase configuration required." }, {status:503}) : NextResponse.redirect(new URL("/setup-check",request.url));
+  }
   const { response, user } = await updateSession(request);
 
   if (!user && matchesPrefix(pathname, patientProtectedPrefixes)) {

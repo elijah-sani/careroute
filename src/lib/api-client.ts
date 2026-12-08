@@ -8,6 +8,7 @@ export async function fetchWithBackoff(
   retries = 3,
   delay = 1000
 ): Promise<Response> {
+  if (options.method && !["GET", "HEAD"].includes(options.method.toUpperCase())) return fetch(url, options);
   try {
     const response = await fetch(url, options);
     if (

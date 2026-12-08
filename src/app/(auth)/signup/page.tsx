@@ -9,11 +9,9 @@ import { Alert } from "@/components/ui/Alert";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
-import { createClient } from "@/lib/supabase/client";
 
 export default function SignupPage() {
   const router = useRouter();
-  const supabase = createClient();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -21,17 +19,6 @@ export default function SignupPage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  async function signInAfterSignup(email: string, password: string) {
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-
-    if (signInError) {
-      throw new Error(signInError.message);
-    }
-  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -43,8 +30,8 @@ export default function SignupPage() {
       return;
     }
 
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters.");
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
       return;
     }
 
@@ -69,7 +56,7 @@ export default function SignupPage() {
 
     const payload = (await response.json().catch(() => null)) as
       | {
-          success?: boolean;
+          success?: boolean; confirmEmail?: boolean;
           error?: string;
         }
       | null;
@@ -80,15 +67,8 @@ export default function SignupPage() {
       return;
     }
 
-    try {
-      await signInAfterSignup(email.trim(), password);
-    } catch (caughtError) {
-      setSuccess("Patient account created. Please sign in to continue.");
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Account created, but automatic sign-in failed.",
-      );
+    if (payload.confirmEmail) {
+      setSuccess("Check your email to confirm your account, then sign in.");
       setIsSubmitting(false);
       return;
     }

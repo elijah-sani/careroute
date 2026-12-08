@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import {
@@ -26,6 +27,7 @@ export default async function TreatmentsPage() {
     .eq("user_id", user.id)
     .order("prescribed_at", { ascending: false });
 
+  const { data: reminders } = await supabase.from("reminders").select("id,reminder_text,time_schedule,user_enabled").eq("user_id",user.id).eq("branch_active",true).order("created_at",{ascending:false});
   return (
     <PatientPage>
       <div className="mx-auto w-full max-w-4xl space-y-5">
@@ -35,6 +37,17 @@ export default async function TreatmentsPage() {
           backHref="/"
         />
 
+        <PatientCard className="p-5"><PatientSectionTitle>Reminders</PatientSectionTitle>
+          {reminders?.length ? reminders.map(r => <form key={r.id} className="mt-2 flex flex-wrap items-center justify-between gap-2" action={async () => {
+            "use server";
+            const client = await createClient();
+            const {data:{user}} = await client.auth.getUser();
+            if (!user) redirect("/login");
+            const {error} = await client.from("reminders").update({user_enabled: !r.user_enabled}).eq("id",r.id).eq("user_id",user.id);
+            if (error) throw new Error("Could not update reminder.");
+            revalidatePath("/treatments");
+          }}><p>{r.reminder_text} · {r.time_schedule}</p><button className="underline">{r.user_enabled ? "Pause reminder" : "Resume reminder"}</button></form>) : <p>No reminders saved.</p>}
+        </PatientCard>
         {medications && medications.length > 0 ? (
           <div className="space-y-3">
             {medications.map((medication) => (
@@ -54,7 +67,7 @@ export default async function TreatmentsPage() {
         ) : (
           <PatientEmpty
             title="No treatments recorded yet"
-            description="This screen is ready for provider-written medications and instructions once that backend flow is built."
+            description="Medicines recorded during a visit appear here."
           />
         )}
       </div>

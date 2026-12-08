@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, Phone, ShieldAlert, Search } from "lucide-react";
@@ -78,8 +78,7 @@ export function WhatsAppIcon({ className }: { className?: string }) {
 export function PatientProvidersView({
   sessionId,
   emergency,
-  summary,
-  urgency,
+
   serviceTags,
   providers,
 }: {
@@ -91,31 +90,35 @@ export function PatientProvidersView({
   providers: ProviderResultItem[];
 }) {
   const router = useRouter();
-  const [patientCoords, setPatientCoords] = useState(DEFAULT_COORDS);
+  const [patientCoords, setPatientCoords] = useState<typeof DEFAULT_COORDS | null>(null);
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
+  const [locationStatus, setLocationStatus] = useState("");
   // Dynamic user location capture
-  useEffect(() => {
-    if (typeof window !== "undefined" && navigator.geolocation) {
+  function requestLocation() {
+    if (navigator.geolocation) {
+      setLocationStatus("Finding your location…");
       navigator.geolocation.getCurrentPosition(
         (position) => {
+          setLocationStatus("Sorted by distance");
           setPatientCoords({
             lat: position.coords.latitude,
             lng: position.coords.longitude,
           });
         },
-        (error) => {
-          console.warn("Geolocation access denied or failed, using default coords:", error);
+        () => {
+          setLocationStatus("Location unavailable. Search by name or service.");
         }
       );
-    }
-  }, []);
+    } else setLocationStatus("Location is unavailable on this device.");
+  }
 
   // Distance mapping memoization
   const distances = useMemo(() => {
     const distMap: Record<string, number> = {};
+    if (!patientCoords) return distMap;
     providers.forEach((provider) => {
       distMap[provider.id] = calculateDistance(
         patientCoords.lat,
@@ -183,7 +186,7 @@ export function PatientProvidersView({
       const displayTags = serviceTags.map((t) => t.replace(/_/g, " ")).join(", ");
       return `${count} ${singularPlural} · ${displayTags}`;
     }
-    return `${count} ${singularPlural} near you`;
+    return `${count} ${singularPlural} in the directory`;
   }, [filteredProviders, serviceTags]);
 
   return (
@@ -193,15 +196,18 @@ export function PatientProvidersView({
         <PatientProvidersMap
           providers={filteredProviders}
           patientCoords={patientCoords}
+          fallbackCenter={DEFAULT_COORDS}
           emergency={emergency}
           selectedProviderId={selectedProviderId}
           onSelectProvider={handleSelectProvider}
         />
       </div>
 
+      <div className="absolute right-4 top-4 z-30 rounded-2xl bg-white p-2 shadow"><button type="button" className="rounded-full px-3 py-1 text-sm" onClick={requestLocation}>Use my location</button>
+        {locationStatus && <p role="status" className="max-w-48 px-2 text-xs">{locationStatus}</p>}</div>
       {/* Floating round back button */}
       <Link
-        href={sessionId ? `/?mode=chat` : "/"}
+        href={sessionId ? `/?session_id=${sessionId}` : "/"}
         className="absolute left-4 top-4 z-30 flex size-11 items-center justify-center rounded-full border border-cr-sand-deep bg-cr-canvas text-cr-ink shadow-md hover:bg-cr-sand-light transition"
         aria-label="Go back"
       >
@@ -292,7 +298,7 @@ export function PatientProvidersView({
                   </div>
 
                   <span className="font-cr-mono text-[11px] text-cr-ink-muted shrink-0 mt-0.5">
-                    {distances[provider.id] ? `${distances[provider.id].toFixed(1)} km` : "1.2 km"}
+                    {distances[provider.id] !== undefined ? `${distances[provider.id].toFixed(1)} km` : "Distance unavailable"}
                   </span>
                 </div>
 

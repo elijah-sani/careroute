@@ -309,3 +309,18 @@ a {
   scrollbar-color: rgba(31, 111, 92, 0.25) transparent;
 }
 
+
+:where(a,button,input,textarea,select):focus-visible { outline: 3px solid #207860 !important; outline-offset: 3px; }
+.care-form { display:grid; gap:1rem; max-width:42rem; margin-top:1.25rem; }
+.care-form label { display:grid; gap:.4rem; font-size:.94rem; font-weight:550; }
+.care-form :is(input:not([type=checkbox]):not([type=hidden]),textarea,select) { width:100%; padding:.7rem .9rem; border:1px solid var(--line-strong); border-radius:.75rem; background:white; color:var(--foreground); font-weight:400; }
+.care-form label:has(input[type=checkbox]) { display:flex; align-items:baseline; gap:.65rem; }
+.care-form [role=alert] { color:var(--danger-strong); }
+.care-primary { width:fit-content; border-radius:.75rem; background:var(--primary); padding:.7rem 1rem; color:white; font-weight:600; }
+.care-primary:disabled { opacity:.6; }
+.care-panel { max-width:46rem; padding:clamp(1.2rem,4vw,2.25rem); border:1px solid var(--line); border-radius:1.5rem; background:var(--panel); }
+.care-panel h1 { font:500 clamp(1.8rem,4vw,2.5rem)/1.15 var(--font-cr-display); margin-bottom:.65rem; }
+.care-panel h2 { font-weight:600; margin:1rem 0 .4rem; }
+@media (prefers-reduced-motion: reduce) {
+  *,*::before,*::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; scroll-behavior:auto !important; }
+}

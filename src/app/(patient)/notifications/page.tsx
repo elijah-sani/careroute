@@ -1,3 +1,5 @@
+import { revalidatePath } from "next/cache";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import {
@@ -23,7 +25,7 @@ export default async function NotificationsPage() {
 
   const { data: notifications } = await supabase
     .from("notifications")
-    .select("id, title, body, type, is_read, created_at")
+    .select("id, title, body, type, is_read, created_at,related_id")
     .eq("user_id", user.id)
     .order("created_at", { ascending: false });
 
@@ -50,6 +52,16 @@ export default async function NotificationsPage() {
                 <PatientMono className="mt-3 block">
                   {notification.type} - {new Date(notification.created_at).toLocaleString()}
                 </PatientMono>
+                {notification.related_id && <Link className="underline" href={notification.type === "visit_closed" ? `/history/${notification.related_id}` : notification.type === "code_accessed" ? `/access-codes/${notification.related_id}` : "/timeline"}>Open update</Link>}
+                {!notification.is_read && <form action={async () => {
+                  "use server";
+                  const client = await createClient();
+                  const {data:{user}} = await client.auth.getUser();
+                  if (!user) redirect("/login");
+                  const {error} = await client.from("notifications").update({is_read:true}).eq("id",notification.id).eq("user_id",user.id);
+                  if (error) throw new Error("Could not update notification.");
+                  revalidatePath("/notifications");
+                }}><button className="mt-2 underline">Mark as read</button></form>}
               </PatientCard>
             ))}
           </div>

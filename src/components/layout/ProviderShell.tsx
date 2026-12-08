@@ -28,6 +28,7 @@ export function ProviderShell({
               <p className="text-xs text-muted-foreground">{subtitle}</p>
             </div>
           </Link>
+          <nav aria-label="Provider" className="flex flex-wrap gap-3 text-sm font-medium"><Link href="/provider/dashboard">Dashboard</Link><Link href="/provider/history">History</Link><Link href="/provider/profile">Profile</Link></nav>
         </div>
       </header>
       <div className={cn("mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8", className)}>

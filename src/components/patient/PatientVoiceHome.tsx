@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
-  Bell,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -17,31 +17,26 @@ import {
   Key,
   Keyboard,
   MapPin,
-  MessageSquareText,
   Mic,
   MicOff,
-  PanelLeft,
-  Paperclip,
   Pause,
   Play,
   Plus,
   Search,
   SendHorizonal,
-  ShieldPlus,
   Square,
   UserRound,
-  Waves,
   X,
   MoreHorizontal,
   Pencil,
 } from "lucide-react";
 
 import {
-  PatientButton,
-  PatientCard,
   PatientMono,
-  patientInputClass,
 } from "@/components/patient/PatientPrimitives";
+import type { SessionSummary } from "./ChatHistoryList";
+import { calculateActivePath } from "@/lib/ai/branching";
+import { mediaForMessage } from "@/lib/conversation-media";
 import { cn } from "@/lib/utils";
 import { fetchWithBackoff } from "@/lib/api-client";
 import { createClient } from "@/lib/supabase/client";
@@ -56,6 +51,8 @@ interface HomeVisit {
 }
 
 interface VoiceHomeProps {
+  initialSession?: string;
+  startChat?: boolean;
   isAuthenticated: boolean;
   recentVisits: HomeVisit[];
   activeAccessCodeCount: number;
@@ -74,6 +71,10 @@ interface ChatMessage {
   volumePoints?: number[];
   sessionId?: string;
   audioSignedUrl?: string;   // signed URL for voice playback (persistent)
+  photoUrls?: string[];
+  links?: {title: string; url: string}[];
+  directory?: boolean;
+  reminder?: boolean;
   safetyWarning?: boolean;
   safetyMessage?: string;
   safetyCategory?: "none" | "medical_emergency" | "mental_health_crisis" | null;
@@ -124,6 +125,7 @@ function renderFormattedContent(text: string) {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export function PatientVoiceHome({
+  initialSession, startChat,
   isAuthenticated,
   recentVisits,
   activeAccessCodeCount,
@@ -138,14 +140,13 @@ export function PatientVoiceHome({
   const [isMuted, setIsMuted] = useState(false);
 
   // Chat state
-  const [sessionState, setSessionState] = useState<"home" | "transcribing" | "chatting">("home");
+  const [sessionState, setSessionState] = useState<"home" | "transcribing" | "chatting">(initialSession || startChat ? "chatting" : "home");
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
-  const [allDbMessages, setAllDbMessages] = useState<any[]>([]);
-  const [activeLeafId, setActiveLeafId] = useState<string | null>(null);
-  const signedUrlCacheRef = useRef<Record<string, string>>({});
+  const [feedback, setFeedback] = useState("");
+  const [unsentVoice, setUnsentVoice] = useState<{blob: Blob; id: string; duration: string; session: string | null} | null>(null);
   const [inputMessage, setInputMessage] = useState("");
   const [isAiLoading, setIsAiLoading] = useState(false);
-  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(initialSession ?? null);
   const [sessionData, setSessionData] = useState<{ status: string; urgency_level: string; suggested_service_tags: string[]; provider_id?: string | null } | null>(null);
 
   // Image attachments
@@ -155,24 +156,30 @@ export function PatientVoiceHome({
   // Abort controller for stop-generation
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  // Message queue (for messages sent while AI is loading)
-  const messageQueueRef = useRef<{ text: string; attachments: PendingAttachment[] }[]>([]);
-
-  // Pending get_location tool call
-  const pendingLocationCallRef = useRef<{ id: string } | null>(null);
-  const resumedLocationCallsRef = useRef<Record<string, boolean>>({});
   const generatingTitleSessionsRef = useRef<Record<string, boolean>>({});
 
   // Copy, flag, and scroll features
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
 
   const [showScrollBottom, setShowScrollBottom] = useState(false);
-  const [statusText, setStatusText] = useState("Reviewing your symptoms...");
+  const statusText = "Processing your message…";
   const chatContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Sidebar state
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [sidebarSessions, setSidebarSessions] = useState<any[]>([]);
+  const closeHistory = useRef<HTMLButtonElement>(null);
+  const openHistory = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!isSidebarOpen) return;
+    const opener = openHistory.current;
+    closeHistory.current?.focus();
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsSidebarOpen(false);
+    };
+    window.addEventListener("keydown", dismiss);
+    return () => { window.removeEventListener("keydown", dismiss); opener?.focus(); };
+  }, [isSidebarOpen]);
+  const [sidebarSessions, setSidebarSessions] = useState<SessionSummary[]>([]);
   const [sidebarSearch, setSidebarSearch] = useState("");
   const [isSidebarLoading, setIsSidebarLoading] = useState(false);
   const [filterUrgency, setFilterUrgency] = useState<"all" | "emergency" | "matched">("all");
@@ -261,14 +268,19 @@ export function PatientVoiceHome({
   const recordedVolumePointsRef = useRef<number[]>([]);
   const lastVolumePointTimeRef = useRef<number>(0);
   const isWaitingForUploadRef = useRef<boolean>(false);
-  const pendingVoiceMessageRef = useRef<{ id: string; duration: string; volumePoints: number[]; parentMessageId?: string | null } | null>(null);
+  const pendingVoiceMessageRef = useRef<{ id: string; duration: string; volumePoints: number[] } | null>(null);
 
+  const recordingGeneration = useRef(0);
   const startAudioListening = async () => {
+    const generation = ++recordingGeneration.current;
+    setIsVoiceActive(true);
+    setIsMuted(false);
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
+      const AudioCtx = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) throw new Error("Microphone unavailable");
 
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (generation !== recordingGeneration.current) { stream.getTracks().forEach(track => track.stop()); return; }
       streamRef.current = stream;
 
       const audioContext = new AudioCtx();
@@ -282,7 +294,7 @@ export function PatientVoiceHome({
       source.connect(analyser);
 
       recordedVolumePointsRef.current = [];
-      lastVolumePointTimeRef.current = Date.now();
+      lastVolumePointTimeRef.current = audioContext.currentTime * 1000;
 
       const dataArray = new Uint8Array(analyser.frequencyBinCount);
 
@@ -297,7 +309,7 @@ export function PatientVoiceHome({
 
         if (sphereRef.current) sphereRef.current.style.transform = `scale(${scale})`;
 
-        const nowTime = Date.now();
+        const nowTime = audioContext.currentTime * 1000;
         if (nowTime - lastVolumePointTimeRef.current > 150) {
           const rawHeight = Math.max(4, Math.floor(4 + (average / 180) * 36));
           recordedVolumePointsRef.current.push(rawHeight);
@@ -318,32 +330,35 @@ export function PatientVoiceHome({
       };
 
       mediaRecorder.onstop = () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: "audio/webm" });
+        const audioBlob = new Blob(audioChunksRef.current, { type: mediaRecorder.mimeType || "audio/webm" });
         if (isWaitingForUploadRef.current && pendingVoiceMessageRef.current) {
           isWaitingForUploadRef.current = false;
-          const { id, duration, volumePoints, parentMessageId } = pendingVoiceMessageRef.current;
+          const { id, duration } = pendingVoiceMessageRef.current;
           pendingVoiceMessageRef.current = null;
-          uploadAndProcessAudio(audioBlob, id, duration, volumePoints, parentMessageId);
+          uploadAndProcessAudio(audioBlob, id, duration);
         }
       };
 
       mediaRecorder.start();
-      recordStartTimeRef.current = Date.now();
+      recordStartTimeRef.current = audioContext.currentTime;
 
       const updateDuration = () => {
-        const elapsed = Math.floor((Date.now() - recordStartTimeRef.current) / 1000);
+        const elapsed = Math.floor(audioContext.currentTime - recordStartTimeRef.current);
         const m = String(Math.floor(elapsed / 60)).padStart(2, "0");
         const s = String(elapsed % 60).padStart(2, "0");
         setAudioDuration(`${m}:${s}`);
       };
       updateDuration();
       durationTimerRef.current = window.setInterval(updateDuration, 1000);
-    } catch (err) {
-      console.warn("Microphone or recorder initialization failed:", err);
+    } catch {
+      stopAudioListening();
+      setFeedback("Microphone unavailable. Check microphone permission or choose Type.");
+      setIsVoiceActive(false);
     }
   };
 
-  const stopAudioListening = () => {
+  const stopAudioListening = useCallback(() => {
+    recordingGeneration.current++;
     if (durationTimerRef.current) {
       clearInterval(durationTimerRef.current);
       durationTimerRef.current = null;
@@ -365,7 +380,7 @@ export function PatientVoiceHome({
     }
     analyserRef.current = null;
     if (sphereRef.current) sphereRef.current.style.transform = "scale(1)";
-  };
+  }, []);
 
   // ── Title Auto-Generation ─────────────────────────────────────────────────
 
@@ -397,89 +412,6 @@ export function PatientVoiceHome({
     []
   );
 
-  // ── get_location Client Round-Trip ────────────────────────────────────────
-
-  const fetchSessionMessagesRef = useRef<any>(null);
-
-  const resolveLocation = useCallback(async (overrideSessionId?: string) => {
-    const activeSessionId = overrideSessionId || sessionId;
-    if (!pendingLocationCallRef.current || !activeSessionId) return;
-
-    return new Promise<void>((resolve) => {
-      navigator.geolocation.getCurrentPosition(
-        async (position) => {
-          const toolResponse = {
-            tool_call_id: pendingLocationCallRef.current!.id,
-            name: "get_location" as const,
-            output: {
-              latitude: position.coords.latitude,
-              longitude: position.coords.longitude,
-            },
-          };
-          pendingLocationCallRef.current = null;
-
-          const res = await fetchWithBackoff("/api/chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ session_id: activeSessionId, message: "", tool_response: toolResponse }),
-          });
-          const payload = await res.json();
-          if (payload.status === "ok") {
-            await fetchSessionMessagesRef.current?.(activeSessionId, payload.message_id);
-          }
-          resolve();
-        },
-        async (error: any) => {
-          console.error("[CareRoute Geolocation Diagnostic Log]", {
-            isSecureContext: typeof window !== "undefined" ? window.isSecureContext : undefined,
-            code: error?.code,
-            message: error?.message,
-          });
-          // Permission denied
-          const toolResponse = {
-            tool_call_id: pendingLocationCallRef.current!.id,
-            name: "get_location" as const,
-            output: { error: "permission_denied" as const },
-          };
-          pendingLocationCallRef.current = null;
-
-          const res = await fetchWithBackoff("/api/chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ session_id: activeSessionId, message: "", tool_response: toolResponse }),
-          });
-          const payload = await res.json();
-          if (payload.status === "ok") {
-            await fetchSessionMessagesRef.current?.(activeSessionId, payload.message_id);
-          }
-          resolve();
-        }
-      );
-    });
-  }, [sessionId]);
-
-  // ── Session Rehydration & Message Branching ───────────────────────────────
-
-  const getNewestLeaf = useCallback((msgId: string, messagesList: any[]): string => {
-    const childrenMap = new Map<string | null, any[]>();
-    for (const m of messagesList) {
-      const parent = m.parent_message_id;
-      if (!childrenMap.has(parent)) {
-        childrenMap.set(parent, []);
-      }
-      childrenMap.get(parent)!.push(m);
-    }
-
-    let currentId = msgId;
-    while (true) {
-      const children = childrenMap.get(currentId) ?? [];
-      if (children.length === 0) break;
-      const newest = children[children.length - 1];
-      currentId = newest.id;
-    }
-    return currentId;
-  }, []);
-
   const fetchSessionMessages = useCallback(async (sid: string, targetLeafId?: string) => {
     const supabase = createClient();
 
@@ -502,121 +434,23 @@ export function PatientVoiceHome({
 
     if (error || !dbMessages || dbMessages.length === 0) return;
 
-    setAllDbMessages(dbMessages);
-
-    // Determine the active leaf message
-    let leafId = targetLeafId;
-    if (!leafId) {
-      // Pick the latest message in the session as the default active leaf
-      leafId = dbMessages[dbMessages.length - 1].id;
-    }
-    setActiveLeafId(leafId);
-
-    // Build the active path from leaf up to root
-    const messageMap = new Map<string, any>(dbMessages.map((m) => [m.id, m]));
-    const path: any[] = [];
-    let currentId: string | null = leafId;
-    while (currentId) {
-      const msg = messageMap.get(currentId);
-      if (!msg) break;
-      path.push(msg);
-      currentId = msg.parent_message_id;
-    }
-    path.reverse();
-
-    // Map DB rows to ChatMessage structure
-    const mappedMessages: ChatMessage[] = [];
-    for (const msg of path) {
-      if (msg.role === "tool") continue;
-      // Do not skip assistant messages that have pending tool calls (even if they have empty content)
-      if (msg.role === "assistant" && !msg.content && !msg.safety_warning && !msg.tool_calls) continue;
-
-      let signedUrl = "";
-      if (msg.audio_url) {
-        if (signedUrlCacheRef.current[msg.audio_url]) {
-          signedUrl = signedUrlCacheRef.current[msg.audio_url];
-        } else {
-          const { data } = await supabase.storage
-            .from("voice-notes")
-            .createSignedUrl(msg.audio_url, 3600);
-          if (data?.signedUrl) {
-            signedUrl = data.signedUrl;
-            signedUrlCacheRef.current[msg.audio_url] = signedUrl;
-          }
-        }
-      }
-
-      let content = msg.content || "";
-      // Skip intermediate tool-call assistant messages that carry no user-facing text.
-      // These are internal steps (get_location, find_provider handoffs) that should never
-      // appear as chat bubbles. Only keep them if they are the final message in the path
-      // AND still pending (slow-path location request not yet resolved).
-      if (
-        msg.role === "assistant" &&
-        !msg.content &&
-        !msg.safety_warning &&
-        msg.tool_calls?.length > 0
-      ) {
-        // Check if this is the very last message and is a pending get_location call
-        const isLastMsg = path.indexOf(msg) === path.length - 1;
-        const isPendingLocation = msg.tool_calls.some((tc: any) => tc.name === "get_location");
-        if (!isLastMsg || !isPendingLocation) continue;
-        // It IS the last message and IS a pending location call — show the placeholder
-        content = "CareRoute is requesting your location to find nearby clinics. Please allow location access when prompted.";
-      }
-
-      mappedMessages.push({
-        id: msg.id,
-        role: msg.role as "user" | "assistant",
-        type: msg.audio_url ? "voice" : "text",
-        content: content,
-        duration: msg.duration || undefined,
-        volumePoints: msg.volume_points || undefined,
-        sessionId: msg.session_id,
-        audioSignedUrl: signedUrl || undefined,
-        safetyWarning: msg.safety_warning,
-        safetyMessage: msg.safety_message || undefined,
-        safetyCategory: msg.safety_category,
-        patientSafetyMessage: msg.patient_safety_message,
-        flagged: msg.flagged,
-      });
-    }
-
-    setChatMessages(mappedMessages);
-    maybeGenerateTitle(sid, mappedMessages, sessionRow?.title || undefined);
-
-    // Rehydrate/re-trigger geolocation if the last message in history is a pending get_location call
-    const lastMsg = mappedMessages[mappedMessages.length - 1];
-    if (lastMsg && lastMsg.role === "assistant") {
-      const dbMsg = path.find((m) => m.id === lastMsg.id);
-      const locCall = dbMsg?.tool_calls?.find((tc: any) => tc.name === "get_location");
-      if (locCall) {
-        if (!resumedLocationCallsRef.current[locCall.id]) {
-          resumedLocationCallsRef.current[locCall.id] = true;
-          pendingLocationCallRef.current = { id: locCall.id };
-          setTimeout(() => {
-            resolveLocation(sid);
-          }, 100);
-        }
-      }
-    }
-  }, [maybeGenerateTitle, resolveLocation]);
-
-  fetchSessionMessagesRef.current = fetchSessionMessages;
-
-  const handleSelectBranch = useCallback(async (msgId: string) => {
-    if (!sessionId) return;
-    const targetLeafId = getNewestLeaf(msgId, allDbMessages);
-    await fetchSessionMessages(sessionId, targetLeafId);
-
-    fetch("/api/chat/select-branch", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: sessionId, message_id: msgId }),
-    }).catch(console.warn);
-  }, [sessionId, allDbMessages, getNewestLeaf, fetchSessionMessages]);
-
-  // ── Sidebar History Sessions ────────────────────────────────────────────────
+    const path = calculateActivePath(dbMessages, targetLeafId);
+    const visible = dbMessages.filter(row => path.has(row.id) && row.role !== "tool" && (row.content || row.safety_warning));
+    const mapped = await Promise.all(visible.map(async (row): Promise<ChatMessage> => {
+      const media = await mediaForMessage(supabase, row);
+      const actions = row.actions && typeof row.actions === "object" && !Array.isArray(row.actions) ? row.actions : {};
+      const links = Array.isArray(actions.links) ? actions.links.flatMap(item => {
+        if (!item || typeof item !== "object" || Array.isArray(item) || typeof item.url !== "string" || typeof item.title !== "string") return [];
+        return /^https:\/\/(medlineplus\.gov|www\.nhs\.uk|www\.who\.int)\//.test(item.url) ? [{url:item.url,title:item.title}] : [];
+      }) : [];
+      return { id: row.id, role: row.role === "user" ? "user" : "assistant", type: row.audio_url ? "voice" : "text", content: row.content,
+        sessionId: sid, audioSignedUrl: media.audio, photoUrls: media.photos, links, directory: actions.directory === true,
+        reminder: actions.reminder === true, duration: row.duration ?? undefined, volumePoints: row.volume_points ?? undefined,
+        safetyWarning: row.safety_warning, safetyCategory: row.safety_category, patientSafetyMessage: row.patient_safety_message, flagged: row.flagged };
+    }));
+    setChatMessages(mapped);
+    maybeGenerateTitle(sid, mapped, sessionRow?.title ?? undefined);
+  }, [maybeGenerateTitle]);
 
   const fetchSidebarSessions = useCallback(async (query: string = "") => {
     setIsSidebarLoading(true);
@@ -624,11 +458,11 @@ export function PatientVoiceHome({
       const res = await fetch(`/api/chat/history?q=${encodeURIComponent(query)}`);
       if (res.ok) {
         const payload = await res.json();
-        let sessions = payload.sessions || [];
+        let sessions: SessionSummary[] = payload.sessions || [];
         if (filterUrgency === "emergency") {
-          sessions = sessions.filter((s: any) => s.urgency_level === "emergency");
+          sessions = sessions.filter((s) => s.urgency_level === "emergency");
         } else if (filterUrgency === "matched") {
-          sessions = sessions.filter((s: any) => s.status === "matched");
+          sessions = sessions.filter((s) => s.status === "matched");
         }
         setSidebarSessions(sessions);
       }
@@ -640,6 +474,8 @@ export function PatientVoiceHome({
   }, [filterUrgency]);
 
   const handleDeleteSession = useCallback(async (sid: string) => {
+    const { data, error } = await createClient().from("chat_sessions").delete().eq("id", sid).select("id").maybeSingle();
+    if (error || !data) { setFeedback("Could not delete this conversation."); return; }
     setSidebarSessions((prev) => prev.filter((s) => s.id !== sid));
     if (sessionId === sid) {
       setSessionState("home");
@@ -657,210 +493,69 @@ export function PatientVoiceHome({
       }
     }
 
-    try {
-      const supabase = createClient();
-      await supabase.from("chat_sessions").delete().eq("id", sid);
-    } catch (err) {
-      console.warn("Failed to delete session:", err);
-    }
+
   }, [sessionId]);
 
   useEffect(() => {
-    if (isSidebarOpen) {
-      fetchSidebarSessions(sidebarSearch);
-    }
+    if (!isSidebarOpen) return;
+    const timer = setTimeout(() => void fetchSidebarSessions(sidebarSearch), 120);
+    return () => clearTimeout(timer);
   }, [isSidebarOpen, sidebarSearch, fetchSidebarSessions]);
 
   // ── Send Text Message ─────────────────────────────────────────────────────
 
-  const postMessageToAPI = useCallback(
-    async (text: string, msgAttachments: PendingAttachment[], parentMessageId?: string | null) => {
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
-
-      const imageStoragePath = msgAttachments.find((a) => a.storagePath)?.storagePath;
-
-      // ── Silently prefetch coordinates if browser permission is already granted ──
-      // This lets the server skip the get_location round-trip entirely, so the
-      // misleading placeholder message is never shown to the user.
-      let prefetchedLocation: { latitude: number; longitude: number } | undefined;
-      if (
-        typeof window !== "undefined" &&
-        typeof navigator?.permissions?.query === "function" &&
-        navigator.geolocation
-      ) {
-        try {
-          const perm = await navigator.permissions.query({ name: "geolocation" });
-          if (perm.state === "granted") {
-            prefetchedLocation = await new Promise<{ latitude: number; longitude: number } | undefined>(
-              (resolve) => {
-                navigator.geolocation.getCurrentPosition(
-                  (pos) =>
-                    resolve({
-                      latitude: pos.coords.latitude,
-                      longitude: pos.coords.longitude,
-                    }),
-                  // Silent failure — fall back to the normal round-trip flow
-                  () => resolve(undefined)
-                );
-              }
-            );
-          }
-        } catch {
-          // permissions API not supported in this browser — fall back gracefully
-        }
-      }
-
-      const requestBody = {
-        session_id: sessionId ?? undefined,
-        message: text,
-        image_storage_path: imageStoragePath,
-        parent_message_id: parentMessageId !== undefined ? parentMessageId : undefined,
-        ...(prefetchedLocation ? { prefetched_location: prefetchedLocation } : {}),
-      };
-
-      const res = await fetchWithBackoff("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(requestBody),
-        signal: controller.signal,
-      });
-
-      const payload = await res.json();
-
-      if (payload.status === "tool_call_pending" && payload.tool_call?.name === "get_location") {
-        // Store the pending call and show location UI
-        pendingLocationCallRef.current = { id: payload.tool_call.id };
-        if (payload.session_id) {
-          setSessionId(payload.session_id);
-          if (typeof window !== "undefined") {
-            window.history.pushState(null, "", `?session_id=${payload.session_id}`);
-          }
-        }
-
-        setChatMessages((prev) => [
-          ...prev,
-          {
-            id: `location-pending-${Date.now()}`,
-            role: "assistant",
-            type: "text",
-            content: "CareRoute is requesting your location to find nearby clinics. Please allow location access when prompted.",
-          },
-        ]);
-
-        await resolveLocation(payload.session_id);
-        return;
-      }
-
-      if (payload.session_id) {
-        setSessionId(payload.session_id);
-        if (typeof window !== "undefined") {
-          window.history.pushState(null, "", `?session_id=${payload.session_id}`);
-        }
-        await fetchSessionMessages(payload.session_id, payload.message_id);
-      }
-    },
-    [sessionId, resolveLocation, fetchSessionMessages]
-  );
-
-  const sendMessage = useCallback(
-    async (text: string, msgAttachments: PendingAttachment[], parentMessageId?: string | null) => {
-      if (isAiLoading) {
-        // Append to UI immediately so it feels responsive
-        const queuedMsg: ChatMessage = {
-          id: `queued-${Date.now()}`,
-          role: "user",
-          type: "text",
-          content: text,
-        };
-        setChatMessages((prev) => [...prev, queuedMsg]);
-        messageQueueRef.current.push({ text, attachments: msgAttachments });
-        return;
-      }
-
-      setIsAiLoading(true);
+  const sendMessage = async (text: string, files: PendingAttachment[]) => {
+    if (isAiLoading) return;
+    if (!isAuthenticated) { router.push("/login"); return; }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    setIsAiLoading(true);
+    setSessionState("transcribing");
+    setFeedback("");
+    try {
+      const form = new FormData();
+      if (sessionId) form.set("session_id", sessionId);
+      form.set("message", text);
+      files.forEach(item => form.append("photo", item.file));
+      const response = await fetch("/api/chat", { method: "POST", body: form, signal: controller.signal });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Message could not be sent.");
+      setSessionId(result.session_id);
+      window.history.replaceState(null, "", `?session_id=${result.session_id}`);
       setInputMessage("");
       setAttachments([]);
+      files.forEach(item => URL.revokeObjectURL(item.previewUrl));
+      await fetchSessionMessages(result.session_id, result.message_id);
+    } catch (error) {
+      setFeedback(controller.signal.aborted ? "Sending stopped. Your draft is still here." : error instanceof Error ? error.message : "Could not send your message.");
+    } finally {
+      setIsAiLoading(false);
+      setSessionState("chatting");
+      abortControllerRef.current = null;
+    }
+  };
 
-      const userMsg: ChatMessage = {
-        id: `user-${Date.now()}`,
-        role: "user",
-        type: "text",
-        content: text,
-      };
-      if (parentMessageId !== undefined) {
-        if (parentMessageId === null) {
-          setChatMessages([userMsg]);
-        } else {
-          const parentIndex = chatMessages.findIndex((m) => m.id === parentMessageId);
-          if (parentIndex !== -1) {
-            setChatMessages([...chatMessages.slice(0, parentIndex + 1), userMsg]);
-          } else {
-            setChatMessages((prev) => [...prev, userMsg]);
-          }
-        }
-      } else {
-        setChatMessages((prev) => [...prev, userMsg]);
-      }
-      setSessionState("transcribing");
-
-      try {
-        await postMessageToAPI(text, msgAttachments, parentMessageId);
-      } catch (err: any) {
-        if (err?.name !== "AbortError") {
-          setChatMessages((prev) => [
-            ...prev,
-            {
-              id: `err-${Date.now()}`,
-              role: "assistant",
-              type: "text",
-              content: "Sorry, I had trouble processing that. Please try again.",
-            },
-          ]);
-        }
-      } finally {
-        setIsAiLoading(false);
-        setSessionState("chatting");
-        abortControllerRef.current = null;
-
-        // Process queue
-        if (messageQueueRef.current.length > 0) {
-          const nextItem = messageQueueRef.current.shift()!;
-          sendMessage(nextItem.text, nextItem.attachments, chatMessages[chatMessages.length - 1]?.id ?? null);
-        }
-      }
-    },
-    [isAiLoading, postMessageToAPI, chatMessages]
-  );
-
-  const handleEditMessage = useCallback(
-    async (msgId: string, newText: string) => {
-      const dbMsg = allDbMessages.find((m) => m.id === msgId);
-      if (!dbMsg) return;
-      const parentId = dbMsg.parent_message_id;
-
-      setEditingMessageId(null);
-      setEditingText("");
-
-      await sendMessage(newText, [], parentId);
-    },
-    [allDbMessages, sendMessage]
-  );
+  const handleEditMessage = async (id: string, newText: string) => {
+    const previous = chatMessages.find(row => row.id === id);
+    if (!previous) return;
+    setEditingMessageId(null);
+    const correction = `Correction: ${newText}`;
+    setInputMessage(correction);
+    await sendMessage(correction, []);
+  };
 
   // ── Upload Voice Note ─────────────────────────────────────────────────────
 
   const uploadAndProcessAudio = async (
     blob: Blob,
     voiceMessageId: string,
-    duration: string,
-    volumePoints: number[],
-    parentMessageId?: string | null
+    duration: string
   ) => {
     try {
       const formData = new FormData();
       formData.append("audio", blob, "voice-note.webm");
       if (sessionId) formData.append("session_id", sessionId);
-      if (parentMessageId) formData.append("parent_message_id", parentMessageId);
+      formData.set("duration", duration);
 
       const response = await fetchWithBackoff("/api/voice-chat", {
         method: "POST",
@@ -868,6 +563,7 @@ export function PatientVoiceHome({
       });
 
       const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Recording could not be sent.");
 
       if (payload.session_id) {
         setSessionId(payload.session_id);
@@ -876,29 +572,19 @@ export function PatientVoiceHome({
         }
         await fetchSessionMessages(payload.session_id, payload.message_id);
       }
-    } catch (err) {
-      console.error("Voice upload error:", err);
-      setChatMessages((prev) => {
-        const updated = prev.map((msg) =>
-          msg.id === voiceMessageId ? { ...msg, content: "Voice intake note recorded." } : msg
-        );
-        return [
-          ...updated,
-          {
-            id: `err-${Date.now()}`,
-            role: "assistant" as const,
-            type: "text" as const,
-            content: "I received your voice note but had trouble transcribing it. Please try describing your symptoms below.",
-          },
-        ];
-      });
+      setUnsentVoice(null);
+      setFeedback("");
+    } catch {
+      setUnsentVoice({blob, id: voiceMessageId, duration, session: sessionId});
+      setFeedback("The voice note could not be sent. Your recording is available to retry in this conversation.");
     } finally {
       setSessionState("chatting");
     }
   };
 
   const handleVoiceSend = () => {
-    const finalDuration = audioDuration || "00:05";
+    if (mediaRecorderRef.current?.state !== "recording") { setFeedback("Wait for the microphone to start or choose Type."); return; }
+    const finalDuration = audioDuration || "00:00";
     stopAudioListening();
     setIsVoiceActive(false);
     setSessionState("transcribing");
@@ -915,7 +601,7 @@ export function PatientVoiceHome({
       while (finalPoints.length < 15) finalPoints.push(4 + Math.floor(Math.random() * 6));
     }
 
-    const parentId = chatMessages[chatMessages.length - 1]?.id ?? null;
+
     const voiceMessageId = `voice-${Date.now()}`;
     setChatMessages((prev) => [
       ...prev,
@@ -929,29 +615,21 @@ export function PatientVoiceHome({
       },
     ]);
 
-    pendingVoiceMessageRef.current = { id: voiceMessageId, duration: finalDuration, volumePoints: finalPoints, parentMessageId: parentId };
+    pendingVoiceMessageRef.current = { id: voiceMessageId, duration: finalDuration, volumePoints: finalPoints };
     isWaitingForUploadRef.current = true;
   };
 
   // ── Image Attachment Handlers ─────────────────────────────────────────────
 
   const handleFilesAdded = (files: File[]) => {
-    const imageFiles = files.filter((f) => f.type.startsWith("image/")).slice(0, 3 - attachments.length);
-    const newAttachments: PendingAttachment[] = imageFiles.map((file) => ({
-      file,
-      previewUrl: URL.createObjectURL(file),
-      uploading: true,
-    }));
-    setAttachments((prev) => [...prev, ...newAttachments]);
-
-    // Upload each to private storage (via a dedicated upload endpoint if needed)
-    // For now, they are carried as local files to the send call
-    // Mark as done (not actually uploading to bucket separately yet)
-    newAttachments.forEach((att) => {
-      setAttachments((prev) =>
-        prev.map((a) => (a.previewUrl === att.previewUrl ? { ...a, uploading: false } : a))
-      );
-    });
+    const accepted = files.filter(file => ["image/jpeg","image/png","image/webp"].includes(file.type));
+    if (accepted.length !== files.length || attachments.length + accepted.length > 3 ||
+        [...attachments.map(item => item.file), ...accepted].reduce((bytes,file) => bytes + file.size, 0) > 8 * 1024 * 1024) {
+      setFeedback("Choose up to three JPEG, PNG or WebP images, totalling 8 MB or less.");
+      return;
+    }
+    setFeedback("");
+    setAttachments(prev => [...prev, ...accepted.map(file => ({ file, previewUrl: URL.createObjectURL(file) }))]);
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -991,30 +669,13 @@ export function PatientVoiceHome({
 
   // ── Effects ───────────────────────────────────────────────────────────────
 
+  useEffect(() => stopAudioListening, [stopAudioListening]);
   useEffect(() => {
-    if (isVoiceActive && !isMuted) {
-      startAudioListening();
-    } else {
-      stopAudioListening();
-    }
-    return () => stopAudioListening();
-  }, [isVoiceActive, isMuted]);
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const sid = params.get("session_id");
-      const mode = params.get("mode");
-
-      if (sid) {
-        setSessionId(sid);
-        setSessionState("chatting");
-        fetchSessionMessages(sid);
-      } else if (mode === "chat") {
-        setSessionState("chatting");
-      }
-    }
-  }, [fetchSessionMessages]);
+    if (!initialSession) return;
+    let active = true;
+    queueMicrotask(() => { if (active) void fetchSessionMessages(initialSession); });
+    return () => { active = false; };
+  }, [initialSession, fetchSessionMessages]);
 
   useEffect(() => {
     if (sessionState !== "home") {
@@ -1038,11 +699,12 @@ export function PatientVoiceHome({
     );
 
     try {
-      await fetch("/api/chat/flag", {
+      const result = await fetch("/api/chat/flag", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message_id: msgId, flagged: !currentFlagged }),
       });
+      if (!result.ok) throw new Error("Flag update failed.");
     } catch (err) {
       console.warn("Failed to toggle flag:", err);
       setChatMessages((prev) =>
@@ -1068,49 +730,8 @@ export function PatientVoiceHome({
     });
   }, []);
 
-  // Status labels loop when waiting for response
-  useEffect(() => {
-    if (sessionState !== "transcribing") return;
-    const STATUS_STEPS = [
-      "Reviewing your symptoms...",
-      "Checking for warning signs...",
-      "Consulting clinical guidelines...",
-      "Preparing your follow-up questions...",
-      "Formulating care advice..."
-    ];
-    let step = 0;
-    setStatusText(STATUS_STEPS[0]);
-    const interval = setInterval(() => {
-      step = (step + 1) % STATUS_STEPS.length;
-      setStatusText(STATUS_STEPS[step]);
-    }, 2000);
-    return () => clearInterval(interval);
-  }, [sessionState]);
-
-  // ── Derived UI values ─────────────────────────────────────────────────────
-
   const sheetHeightClass = isSheetOpen ? "translate-y-0" : "translate-y-full";
-  const greeting = isAuthenticated ? `Hi${profileName ? `, ${profileName}` : ""}` : "Hi there";
-
-  const SUBTITLE = "Tell me what\u2019s going on, or just start talking";
-  const [typedText, setTypedText] = useState("");
-  const [typingDone, setTypingDone] = useState(false);
-
-  useEffect(() => {
-    const start = setTimeout(() => {
-      let i = 0;
-      const tick = setInterval(() => {
-        i++;
-        setTypedText(SUBTITLE.slice(0, i));
-        if (i >= SUBTITLE.length) {
-          clearInterval(tick);
-          setTypingDone(true);
-        }
-      }, 38);
-      return () => clearInterval(tick);
-    }, 1200);
-    return () => clearTimeout(start);
-  }, []);
+  const greeting = isAuthenticated && profileName ? `How can we help, ${profileName.split(" ")[0]}?` : "How can we help today?";
 
   const dragStartY = useRef<number | null>(null);
 
@@ -1175,7 +796,7 @@ export function PatientVoiceHome({
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <div
+    <main
       className={cn(
         "cr-page relative min-h-screen overflow-hidden",
         sessionState !== "home" ? "no-gradient" : ""
@@ -1186,6 +807,7 @@ export function PatientVoiceHome({
       onDragLeave={sessionState !== "home" ? handleDragLeave : undefined}
       onDrop={sessionState !== "home" ? handleDrop : undefined}
     >
+      {feedback && <div role="alert" className="fixed left-1/2 top-16 z-50 w-[min(90%,34rem)] -translate-x-1/2 rounded-2xl border border-cr-sand-deep bg-white p-3 text-sm shadow">{feedback}{unsentVoice && unsentVoice.session === sessionId && <button className="ml-2 underline" onClick={() => { setFeedback(""); setSessionState("transcribing"); void uploadAndProcessAudio(unsentVoice.blob,unsentVoice.id,unsentVoice.duration); }}>Retry recording</button>}</div>}
       {/* Drag-to-attach overlay */}
       {isDragOver && (
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-cr-teal/10 backdrop-blur-sm">
@@ -1247,7 +869,7 @@ export function PatientVoiceHome({
                 setIsSheetOpen(false);
               }}
               className="text-cr-ink-secondary transition hover:text-cr-ink"
-              aria-label="Toggle sidebar"
+              ref={openHistory} aria-expanded={isSidebarOpen} aria-label="Toggle sidebar"
             >
               <History className="size-[22px]" />
             </button>
@@ -1299,6 +921,9 @@ export function PatientVoiceHome({
           )}
         </div>
 
+        {sessionState === "home" && !isVoiceActive && <nav aria-label="Patient workspace" className="flex justify-center gap-5 px-4 py-2 text-xs font-medium text-cr-ink-secondary sm:text-sm">
+          <Link href="/chats">Conversations</Link><Link href="/providers">Find care</Link><Link href="/timeline">Care timeline</Link>
+        </nav>}
         {/* ── Main Content Area ── */}
         <div
           className={cn(
@@ -1328,23 +953,17 @@ export function PatientVoiceHome({
                   />
                 ))}
               </div>
-              <p
-                className="mt-5 font-cr-display text-[22px] font-medium text-cr-ink"
+              <h1
+                className="mt-5 font-cr-display text-[clamp(28px,4vw,48px)] font-medium text-cr-ink"
                 style={{ animation: "crReveal 0.6s ease-out both", animationDelay: "0.45s" }}
               >
                 {greeting}
-              </p>
+              </h1>
               <p
-                className="mt-2 max-w-[220px] text-sm leading-6 text-cr-ink-secondary"
+                className="mt-2 max-w-[320px] text-sm leading-6 text-cr-ink-secondary"
                 style={{ animation: "crReveal 0.6s ease-out both", animationDelay: "0.55s" }}
               >
-                {typedText}
-                {!typingDone && (
-                  <span
-                    style={{ animation: "crCursor 0.8s step-end infinite" }}
-                    className="ml-[1px] inline-block h-[1em] w-[1.5px] translate-y-[2px] rounded-full bg-cr-ink-secondary"
-                  />
-                )}
+                Describe what’s happening in your own words. You can speak or type.
               </p>
             </div>
           )}
@@ -1404,8 +1023,10 @@ export function PatientVoiceHome({
                 type="button"
                 onClick={() => {
                   if (isVoiceActive) {
+                    stopAudioListening();
                     setIsVoiceActive(false);
                   } else {
+                    if (!isAuthenticated) { router.push("/login"); return; }
                     setSessionState("chatting");
                     setChatMessages([]);
                     if (typeof window !== "undefined") {
@@ -1434,9 +1055,10 @@ export function PatientVoiceHome({
                   if (!isAuthenticated) {
                     router.push("/login");
                   } else if (isVoiceActive) {
+                    streamRef.current?.getAudioTracks().forEach(track => { track.enabled = isMuted; });
                     setIsMuted(!isMuted);
                   } else {
-                    setIsVoiceActive(true);
+                    void startAudioListening();
                   }
                 }}
                 className={cn(
@@ -1482,35 +1104,6 @@ export function PatientVoiceHome({
                     message.volumePoints ||
                     [12, 16, 10, 14, 18, 12, 16, 22, 28, 20, 24, 32, 26, 36, 42, 38, 44, 48, 36, 40, 32, 28, 22, 26, 18, 22, 14, 16, 10, 12, 8, 10, 6, 8, 4];
 
-                  // Resolve sibling branching variants
-                  const dbMsg = allDbMessages.find((m) => m.id === message.id);
-                  const parentId = dbMsg?.parent_message_id ?? null;
-                  const siblings = dbMsg ? allDbMessages.filter((m) => m.parent_message_id === parentId) : [];
-                  const currentIndex = siblings.findIndex((s) => s.id === message.id);
-                  const showSelector = siblings.length > 1 && currentIndex !== -1;
-
-                  const versionSelector = showSelector && (
-                    <div className={cn("flex items-center gap-1.5 text-[11px] text-cr-ink-secondary/70 select-none px-2 mt-1", message.role === "user" ? "justify-end" : "justify-start")}>
-                      <button
-                        type="button"
-                        disabled={currentIndex === 0}
-                        onClick={() => handleSelectBranch(siblings[currentIndex - 1].id)}
-                        className="p-0.5 rounded hover:bg-cr-sand-deep/40 transition disabled:opacity-30"
-                      >
-                        <ChevronLeft className="size-3.5" />
-                      </button>
-                      <span>{currentIndex + 1} of {siblings.length}</span>
-                      <button
-                        type="button"
-                        disabled={currentIndex === siblings.length - 1}
-                        onClick={() => handleSelectBranch(siblings[currentIndex + 1].id)}
-                        className="p-0.5 rounded hover:bg-cr-sand-deep/40 transition disabled:opacity-30"
-                      >
-                        <ChevronRight className="size-3.5" />
-                      </button>
-                    </div>
-                  );
-
                   // Voice bubble
                   if (message.type === "voice") {
                     const isThisPlaying = playingMessageId === message.id;
@@ -1554,11 +1147,11 @@ export function PatientVoiceHome({
                           </div>
                           {message.content && (
                             <div className="mt-2 pt-2 border-t border-white/10 text-white/90 text-[12.5px] leading-5 italic">
-                              "{message.content}"
+                              “{message.content}”
                             </div>
                           )}
                         </div>
-                        {versionSelector}
+
                       </div>
                     );
                   }
@@ -1598,6 +1191,7 @@ export function PatientVoiceHome({
                         {editingMessageId === message.id ? (
                           <div className="flex flex-col gap-2 w-full">
                             <textarea
+                              maxLength={488}
                               value={editingText}
                               onChange={(e) => setEditingText(e.target.value)}
                               className="w-full bg-transparent text-white border-0 outline-none resize-none text-sm focus:ring-0 p-0"
@@ -1624,7 +1218,7 @@ export function PatientVoiceHome({
                                 }}
                                 className="px-2.5 py-1 rounded-full text-[11px] bg-white text-cr-teal font-semibold hover:bg-white/95 transition active:scale-95"
                               >
-                                Save
+                                Send correction
                               </button>
                             </div>
                           </div>
@@ -1632,6 +1226,10 @@ export function PatientVoiceHome({
                           <p className="whitespace-pre-line">{renderFormattedContent(message.content)}</p>
                         )}
 
+                        {message.photoUrls?.map((url, index) => <Image unoptimized width={240} height={180} key={url} alt={`Attached photo ${index + 1}`} src={url} className="my-2 max-h-48 rounded-xl object-contain"/>)}
+                        {message.links?.map(link => <a key={link.url} className="underline" href={link.url} target="_blank" rel="noreferrer">{link.title}</a>)}
+                        {message.reminder && <Link href="/treatments" className="underline">Review reminder</Link>}
+                        {message.directory && !message.safetyWarning && <Link href={`/providers?session_id=${message.sessionId}`} className="underline">Find a provider</Link>}
                         {/* Provider routing CTA */}
                         {message.role === "assistant" && message.sessionId && (
                           <div className="mt-3 flex flex-col gap-2">
@@ -1645,24 +1243,14 @@ export function PatientVoiceHome({
                               </Link>
                             )}
                             {/* Medical Emergency fast-track button */}
-                            {safetyCta && message.safetyCategory === "medical_emergency" && (
+                            {safetyCta && (
                               <Link
-                                href={`/providers?session_id=${message.sessionId}&urgency=emergency`}
+                                href={`/providers?session_id=${message.sessionId}&emergency=1`}
                                 className="inline-flex h-9 items-center justify-center gap-2 rounded-full border border-cr-coral bg-white px-4 text-xs font-semibold text-cr-coral hover:bg-red-50 shadow-sm transition"
                               >
                                 <AlertTriangle className="size-3.5" />
                                 Find emergency care near you
                               </Link>
-                            )}
-                            {/* Mental Health Crisis click-to-call button */}
-                            {safetyCta && message.safetyCategory === "mental_health_crisis" && (
-                              <a
-                                href="tel:08000787746"
-                                className="inline-flex h-9 items-center justify-center gap-2 rounded-full border border-cr-coral bg-white px-4 text-xs font-semibold text-cr-coral hover:bg-red-50 shadow-sm transition"
-                              >
-                                <AlertTriangle className="size-3.5" />
-                                Call SURPIN Helpline (0800 078 7746)
-                              </a>
                             )}
                           </div>
                         )}
@@ -1710,36 +1298,13 @@ export function PatientVoiceHome({
                               setEditingText(message.content);
                             }}
                             className="flex items-center gap-1 p-0.5 hover:text-cr-teal transition-colors active:scale-95 text-[11px]"
-                            title="Edit message"
+                            title="Send a correction" aria-label="Send a correction"
                           >
                             <Pencil className="size-3.5" />
                           </button>
-                          {showSelector && (
-                            <div className="flex items-center gap-1.5 text-[11px] select-none">
-                              <button
-                                type="button"
-                                disabled={currentIndex === 0}
-                                onClick={() => handleSelectBranch(siblings[currentIndex - 1].id)}
-                                className="p-0.5 rounded hover:bg-cr-sand-deep/40 transition disabled:opacity-30"
-                              >
-                                <ChevronLeft className="size-3.5" />
-                              </button>
-                              <span>{currentIndex + 1} of {siblings.length}</span>
-                              <button
-                                type="button"
-                                disabled={currentIndex === siblings.length - 1}
-                                onClick={() => handleSelectBranch(siblings[currentIndex + 1].id)}
-                                className="p-0.5 rounded hover:bg-cr-sand-deep/40 transition disabled:opacity-30"
-                              >
-                                <ChevronRight className="size-3.5" />
-                              </button>
-                            </div>
-                          )}
                         </div>
                       )}
 
-                      {/* Version selector (only if not already rendered beside edit button) */}
-                      {!(message.role === "user" && message.type === "text") && versionSelector}
                     </div>
                   );
                 })}
@@ -1783,6 +1348,7 @@ export function PatientVoiceHome({
                 )}
 
                 <div className="max-w-2xl mx-auto px-4">
+                <p className="mb-1 text-center text-xs text-cr-ink-secondary">Groq processes the text, voice and photos you send.</p>
                 {/* Attachment thumbnails */}
                 {attachments.length > 0 && (
                   <div className="mb-2 flex gap-2 flex-wrap">
@@ -1822,7 +1388,7 @@ export function PatientVoiceHome({
                       }
                       e.target.value = "";
                     }}
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp"
                     multiple
                     className="hidden"
                   />
@@ -1840,6 +1406,7 @@ export function PatientVoiceHome({
                   <div className="flex-1 flex items-end gap-2 rounded-[22px] bg-cr-sand-light px-3 py-1 shadow-sm">
                     {/* Auto-growing textarea */}
                     <textarea
+                      aria-label="Message CareRoute"
                       ref={textareaRef}
                       value={inputMessage}
                       onChange={handleTextareaChange}
@@ -1847,8 +1414,8 @@ export function PatientVoiceHome({
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && !e.shiftKey) {
                           e.preventDefault();
-                          if (inputMessage.trim() && !isAiLoading && sessionState !== "transcribing") {
-                            sendMessage(inputMessage.trim(), attachments, chatMessages[chatMessages.length - 1]?.id ?? null);
+                          if (hasContent && !isAiLoading && sessionState !== "transcribing") {
+                            sendMessage(inputMessage.trim(), attachments);
                           }
                         }
                       }}
@@ -1870,12 +1437,12 @@ export function PatientVoiceHome({
                           setSessionState("chatting");
                         } else if (composerMode === "send") {
                           if (inputMessage.trim() || attachments.length > 0) {
-                            sendMessage(inputMessage.trim(), attachments, chatMessages[chatMessages.length - 1]?.id ?? null);
+                            sendMessage(inputMessage.trim(), attachments);
                           }
                         } else {
                           // mic — trigger voice mode
                           if (!isAuthenticated) { router.push("/login"); return; }
-                          setIsVoiceActive(true);
+                          void startAudioListening();
                           setSessionState("home");
                           if (typeof window !== "undefined") {
                             window.history.pushState(null, "", window.location.pathname);
@@ -1920,7 +1487,7 @@ export function PatientVoiceHome({
         {!isVoiceActive && sessionState === "home" && (
           <div
             className="absolute inset-x-0 bottom-0"
-            style={{ height: "35dvh", zIndex: 10 }}
+            style={{ height: "12dvh", zIndex: 10 }}
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
             aria-hidden="true"
@@ -1940,7 +1507,7 @@ export function PatientVoiceHome({
             >
               <ChevronUp className="size-5" />
             </span>
-            <span className="text-xs">Swipe up for your visits</span>
+            <span className="text-xs">My care</span>
           </button>
         )}
 
@@ -1978,6 +1545,9 @@ export function PatientVoiceHome({
             aria-label="Toggle sheet"
           />
           <div className="flex flex-col gap-2 w-full pb-2">
+            {recentVisits[0] && <Link className="rounded-2xl bg-cr-sand-light p-4" href={`/history/${recentVisits[0].id}`}><span className="block text-xs text-cr-ink-secondary">Latest visit · {recentVisits[0].detail}</span><strong>{recentVisits[0].title}</strong></Link>}
+            <Link className="rounded-2xl border border-cr-sand-deep bg-white p-4 text-sm" href="/notifications">Notifications · {unreadNotificationCount} unread</Link>
+            <Link className="rounded-2xl border border-cr-sand-deep bg-white p-4 text-sm" href="/treatments">Treatments and reminders</Link>
             {/* Visits */}
             <Link
               href="/history"
@@ -1988,7 +1558,7 @@ export function PatientVoiceHome({
                 <span className="text-[14px] font-medium text-cr-ink">Visits</span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="font-cr-mono text-[11px] text-cr-ink-muted">{newVisitCount} new</span>
+                <span className="font-cr-mono text-[11px] text-cr-ink-muted">{newVisitCount} recorded</span>
                 <ChevronRight className="size-4 text-[#C4B6A3]" />
               </div>
             </Link>
@@ -2002,7 +1572,7 @@ export function PatientVoiceHome({
                 <span className="text-[14px] font-medium text-cr-ink">Nearby care</span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="font-cr-mono text-[11px] text-cr-ink-muted">{nearbyProviderCount} near you</span>
+                <span className="font-cr-mono text-[11px] text-cr-ink-muted">{nearbyProviderCount} listed</span>
                 <ChevronRight className="size-4 text-[#C4B6A3]" />
               </div>
             </Link>
@@ -2026,7 +1596,7 @@ export function PatientVoiceHome({
 
       {/* ── Sliding History Sidebar ── */}
       {/* Sidebar Drawer panel */}
-      <aside
+      <aside inert={!isSidebarOpen} aria-label="Conversation history"
         className={cn(
           "fixed inset-y-0 left-0 z-40 w-[85vw] max-w-[340px] bg-cr-canvas border-r border-[#F0ECE4] flex flex-col transition-transform duration-300 ease-in-out",
           isSidebarOpen ? "translate-x-0" : "-translate-x-full pointer-events-none"
@@ -2039,11 +1609,14 @@ export function PatientVoiceHome({
             className="text-[17px] tracking-tight text-cr-ink"
           >
             History
-          </h2>
+          </h2><button ref={closeHistory} onClick={() => setIsSidebarOpen(false)} className="ml-auto rounded-full p-2" aria-label="Close history"><X size={18}/></button>
         </div>
 
         {/* Session List (Borderless List with Relative Timestamps & Delete Actions) */}
         <div className="flex-1 overflow-y-auto pt-14 pb-28 scrollbar-thin bg-cr-canvas">
+          <label className="mb-2 block text-xs text-cr-ink-secondary">Filter conversations
+            <select value={filterUrgency} onChange={event => setFilterUrgency(event.target.value as typeof filterUrgency)} className="ml-2 rounded-lg border border-cr-sand-deep p-1"><option value="all">All</option><option value="emergency">Emergency</option><option value="matched">Matched</option></select>
+          </label>
           {isSidebarLoading && sidebarSessions.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 gap-2 bg-cr-canvas">
               <span className="size-5 rounded-full border-2 border-cr-teal border-t-transparent animate-spin" />
@@ -2214,6 +1787,6 @@ export function PatientVoiceHome({
           </div>
         </div>
       </aside>
-    </div>
+    </main>
   );
 }

@@ -1,3 +1,4 @@
+import { CareForm } from "@/components/CareForm";
 import Link from "next/link";
 import { Phone, Route, Navigation } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
@@ -14,15 +15,17 @@ import {
 import { createClient } from "@/lib/supabase/server";
 
 interface ProviderDetailsPageProps {
+  searchParams: Promise<{session_id?: string}>;
   params: Promise<{
     id: string;
   }>;
 }
 
 export default async function ProviderDetailsPage({
-  params,
+  params, searchParams,
 }: ProviderDetailsPageProps) {
   const { id } = await params;
+  const { session_id } = await searchParams;
   const supabase = await createClient();
   const {
     data: { user },
@@ -49,10 +52,14 @@ export default async function ProviderDetailsPage({
     .eq("user_id", user.id)
     .eq("provider_id", provider.id)
     .eq("is_active", true)
+    .gt("expires_at", new Date().toISOString())
+    .not("shared_summary","is",null)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
 
+  const { data: sessions } = await supabase.from("chat_sessions").select("id,title,complaint_summary").eq("user_id", user.id).order("updated_at", { ascending: false }).limit(100);
+  const selected = sessions?.find(row => row.id === session_id) ?? sessions?.[0];
   return (
     <PatientPage>
       <div className="mx-auto w-full max-w-4xl space-y-5">
@@ -93,7 +100,7 @@ export default async function ProviderDetailsPage({
           {accessCode ? (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-4 rounded-[16px] bg-cr-sand-light p-4">
               <div>
-                <PatientMono className="text-[20px] tracking-[0.28em] text-cr-ink">
+                <PatientMono className="break-all text-base tracking-[0.06em] text-cr-ink">
                   {accessCode.code}
                 </PatientMono>
                 <p className="mt-2 text-sm text-cr-ink-secondary">
@@ -105,9 +112,12 @@ export default async function ProviderDetailsPage({
               </PatientLinkButton>
             </div>
           ) : (
-            <p className="mt-3 text-sm leading-6 text-cr-ink-secondary">
-              Access code generation has not been implemented yet. This screen is ready to display one when the backend flow lands.
-            </p>
+            selected ? <CareForm action="/api/access-codes/generate" label="Create one-hour access code">
+              <input type="hidden" name="provider_id" value={id}/><input type="hidden" name="session_id" value={selected.id}/>
+              <p>Conversation · {selected.title}</p>
+              <label>Summary to share<textarea name="summary" required maxLength={1600} rows={4} defaultValue={selected.complaint_summary ?? ""}/></label>
+              <label><input type="checkbox" name="consent" value="yes" required/>Share this summary with {provider.name}.</label>
+            </CareForm> : <Link href="/" className="underline">Start a conversation to prepare your handoff</Link>
           )}
         </PatientCard>
 

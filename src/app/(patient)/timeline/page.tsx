@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import {
@@ -15,6 +16,7 @@ interface TimelineEntry {
   title: string;
   detail: string;
   timestamp: string;
+  href: string;
 }
 
 export default async function TimelinePage() {
@@ -40,15 +42,17 @@ export default async function TimelinePage() {
 
   const entries: TimelineEntry[] = [
     ...(visitsResult.data?.map((visit) => ({
+      href: `/history/${visit.id}`,
       id: `visit-${visit.id}`,
       title: visit.diagnosis || "Visit recorded",
       detail: visit.assessment || "Provider visit event",
       timestamp: visit.recorded_at,
     })) ?? []),
     ...(chatsResult.data?.map((chat) => ({
+      href: `/chats/${chat.id}`,
       id: `chat-${chat.id}`,
-      title: "Care thread completed",
-      detail: chat.complaint_summary || "Structured intake summary saved.",
+      title: "Care conversation",
+      detail: chat.complaint_summary || "Conversation started.",
       timestamp: chat.created_at,
     })) ?? []),
   ].sort((left, right) => +new Date(right.timestamp) - +new Date(left.timestamp));
@@ -75,7 +79,7 @@ export default async function TimelinePage() {
               <div key={entry.id} className="relative">
                 <span className="absolute -left-[22px] top-5 size-2.5 rounded-full bg-cr-teal" />
                 <PatientCard className="p-4">
-                  <PatientSectionTitle>{entry.title}</PatientSectionTitle>
+                  <PatientSectionTitle><Link className="underline" href={entry.href}>{entry.title}</Link></PatientSectionTitle>
                   <p className="mt-2 text-sm leading-6 text-cr-ink-secondary">
                     {entry.detail}
                   </p>

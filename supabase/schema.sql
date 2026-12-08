@@ -106,7 +106,7 @@ create table if not exists public.chat_sessions (
 );
 
 -- Migrate existing sessions: drop old messages blob (safe with if exists)
-alter table public.chat_sessions drop column if exists messages;
+-- Preserve legacy message blobs until a verified backfill has run.
 
 -- Add title column to existing sessions if not present
 alter table public.chat_sessions

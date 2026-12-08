@@ -20,11 +20,6 @@ const settingsRows = [
     description: "Check alerts and care updates saved to your account.",
     href: "/notifications",
   },
-  {
-    title: "Logout",
-    description: "End the current session on this device.",
-    href: "/auth/logout",
-  },
 ];
 
 export default async function SettingsPage() {
@@ -57,6 +52,7 @@ export default async function SettingsPage() {
               </PatientCard>
             </Link>
           ))}
+          <form method="post" action="/auth/logout"><button className="care-primary">Sign out</button></form>
         </div>
       </div>
     </PatientPage>

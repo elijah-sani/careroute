@@ -22,7 +22,6 @@ function parseCommaSeparatedList(input: string) {
 
 export default function PatientOnboardingProfilePage() {
   const router = useRouter();
-  const supabase = createClient();
   const [bloodGroup, setBloodGroup] = useState("");
   const [allergies, setAllergies] = useState("");
   const [medications, setMedications] = useState("");
@@ -37,6 +36,7 @@ export default function PatientOnboardingProfilePage() {
     let isMounted = true;
 
     async function loadProfile() {
+      const supabase = createClient();
       const {
         data: { user },
         error: userError,
@@ -86,10 +86,11 @@ export default function PatientOnboardingProfilePage() {
     return () => {
       isMounted = false;
     };
-  }, [router, supabase]);
+  }, [router]);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const supabase = createClient();
     setError("");
     setIsSubmitting(true);
 

@@ -32,7 +32,7 @@ export function calculateActivePath(
 
   // Step 1: Walk UP to root
   let current: string | null = startId;
-  while (current) {
+  while (current && !activePath.has(current)) {
     activePath.add(current);
     const msg = messageMap.get(current);
     current = msg?.parent_message_id ?? null;
@@ -56,6 +56,7 @@ export function calculateActivePath(
       (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
     );
     const newestChild: MiniMessage = sortedChildren[sortedChildren.length - 1];
+    if (activePath.has(newestChild.id)) break;
     activePath.add(newestChild.id);
     downCurrent = newestChild.id;
   }

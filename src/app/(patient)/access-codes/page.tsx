@@ -7,7 +7,6 @@ import {
   PatientMono,
   PatientPage,
   PatientPill,
-  PatientSectionTitle,
   PatientTopBar,
 } from "@/components/patient/PatientPrimitives";
 import { createClient } from "@/lib/supabase/server";
@@ -24,7 +23,7 @@ export default async function AccessCodesPage() {
 
   const { data: codes } = await supabase
     .from("access_codes")
-    .select("id, code, expires_at, is_active, provider_id")
+    .select("id, code, expires_at, is_active, provider_id,revoked_at,redeemed_at")
     .eq("user_id", user.id)
     .order("created_at", { ascending: false });
 
@@ -47,7 +46,7 @@ export default async function AccessCodesPage() {
                       {code.code}
                     </PatientMono>
                     <div className="flex flex-wrap gap-2">
-                      <PatientPill>{code.is_active ? "Active" : "Inactive"}</PatientPill>
+                      <PatientPill>{code.revoked_at ? "Revoked" : new Date(code.expires_at) <= new Date() ? "Expired" : code.redeemed_at ? "Redeemed" : code.is_active ? "Active" : "Inactive"}</PatientPill>
                       <PatientPill>
                         Expires {new Date(code.expires_at).toLocaleString()}
                       </PatientPill>
@@ -63,7 +62,7 @@ export default async function AccessCodesPage() {
         ) : (
           <PatientEmpty
             title="No access codes yet"
-            description="Once provider handoff is implemented, your active codes will live here in mono format for quick sharing."
+            description="Choose a facility and approve a summary to create your first code."
             action={<PatientLinkButton href="/providers">Open providers</PatientLinkButton>}
           />
         )}

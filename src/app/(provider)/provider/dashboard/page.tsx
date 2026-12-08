@@ -21,7 +21,7 @@ export default async function ProviderDashboardPage() {
 
   const { data: provider } = await supabase
     .from("providers")
-    .select("name, category, is_open")
+    .select("name, category, is_open, is_verified")
     .eq("user_id", user.id)
     .maybeSingle();
 
@@ -35,7 +35,7 @@ export default async function ProviderDashboardPage() {
         <PageHeader
           eyebrow="Provider dashboard"
           title={provider.name}
-          description="Manage patient handoffs and access-code workflows from a clean provider workspace."
+          description="Review patient-approved summaries and return visit notes."
           action={
             <Badge variant={provider.is_open ? "success" : "warning"}>
               {provider.is_open ? "Open" : "Closed"}
@@ -46,7 +46,7 @@ export default async function ProviderDashboardPage() {
         <div className="grid gap-4 md:grid-cols-3">
           <CardStat label="Category" value={provider.category} />
           <CardStat label="Status" value={provider.is_open ? "Accepting patients" : "Currently closed"} tone={provider.is_open ? "accent" : "default"} />
-          <CardStat label="Role" value="Verified prototype provider" />
+          <CardStat label="Role" value={provider.is_verified ? "Verified" : "Awaiting verification"} />
         </div>
 
         <Card className="p-6 sm:p-8">
@@ -57,7 +57,7 @@ export default async function ProviderDashboardPage() {
               </div>
               <h2 className="text-lg font-semibold text-foreground">Enter patient access code</h2>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                Use a patient-issued code to open the visit workflow without changing any current access logic.
+                Open the summary a patient has chosen to share with your facility.
               </p>
               <Link href="/provider/enter-code" className={buttonClasses({ className: "mt-5" })}>
                 Open code entry
@@ -70,20 +70,20 @@ export default async function ProviderDashboardPage() {
               </div>
               <h2 className="text-lg font-semibold text-foreground">Provider workspace</h2>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                This dashboard is prepared for future patient matching, records review, and follow-up operations.
+                Review shared handoffs and visits recorded by your facility.
               </p>
               <div className="mt-5 inline-flex items-center gap-2 rounded-2xl bg-panel-alt px-4 py-3 text-sm text-muted-foreground">
                 <Store className="size-4" />
-                Mobile-friendly provider layout active
+                <Link href="/provider/history">View visit history</Link>
               </div>
             </div>
           </CardContent>
         </Card>
 
-        <Link href="/auth/logout" className={buttonClasses({ variant: "ghost" })}>
+        <form method="post" action="/auth/logout"><button className={buttonClasses({ variant: "ghost" })}>
           <LogOut className="size-4" />
-          Logout
-        </Link>
+          Sign out
+        </button></form>
       </div>
     </ProviderShell>
   );

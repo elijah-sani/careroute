@@ -163,6 +163,8 @@ export interface Database {
           content: string;
           audio_url: string | null;
           image_url: string | null;
+          image_paths: string[];
+          actions: Json;
           duration: string | null;
           volume_points: number[] | null;
           safety_warning: boolean;
@@ -260,6 +262,8 @@ export interface Database {
           user_id: string;
           session_id: string | null;
           provider_id: string | null;
+          shared_summary: string | null;
+          redeemed_at: string | null;
           code: string;
           expires_at: string;
           is_active: boolean;
@@ -415,7 +419,12 @@ export interface Database {
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      save_intake_turn: { Args: { patient: string; session_key: string; previous: string | null; payload: Json }; Returns: string };
+      issue_care_code: { Args: { session_key: string; facility: string; summary: string; token: string }; Returns: string };
+      redeem_care_code: { Args: { actor: string; token: string }; Returns: string };
+      finish_care_visit: { Args: { actor: string; grant_id: string; details: Json }; Returns: string };
+    };
     Enums: {
       provider_category: ProviderCategory;
       urgency_level: UrgencyLevel;

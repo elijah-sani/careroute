@@ -15,7 +15,8 @@ interface MapProviderItem {
 
 interface ProvidersMapProps {
   providers: MapProviderItem[];
-  patientCoords: { lat: number; lng: number };
+  patientCoords: { lat: number; lng: number } | null;
+  fallbackCenter: { lat: number; lng: number };
   emergency: boolean;
   onSelectProvider: (id: string) => void;
   selectedProviderId: string | null;
@@ -87,16 +88,16 @@ const getPatientIcon = () => {
 
 export default function PatientProvidersMap({
   providers,
-  patientCoords,
-  emergency,
+  patientCoords, fallbackCenter,
   onSelectProvider,
   selectedProviderId,
 }: ProvidersMapProps) {
+  const center = patientCoords ?? fallbackCenter;
   return (
     <div className="h-full w-full relative z-0">
       <MapContainer
         key="providers-map"
-        center={[patientCoords.lat, patientCoords.lng]}
+        center={[center.lat, center.lng]}
         zoom={13}
         className="h-full w-full"
         zoomControl={false}
@@ -109,7 +110,7 @@ export default function PatientProvidersMap({
         />
 
         {/* Patient Location Marker */}
-        <Marker position={[patientCoords.lat, patientCoords.lng]} icon={getPatientIcon()} />
+        {patientCoords && <Marker position={[patientCoords.lat, patientCoords.lng]} icon={getPatientIcon()} />}
 
         {/* Provider Markers */}
         {providers.map((provider) => {
@@ -131,7 +132,7 @@ export default function PatientProvidersMap({
           );
         })}
 
-        <ChangeMapCenter center={patientCoords} />
+        <ChangeMapCenter center={center} />
       </MapContainer>
     </div>
   );

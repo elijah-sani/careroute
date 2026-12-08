@@ -2,11 +2,11 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import {
   AlertTriangle,
   ChevronLeft,
   Clock,
-  MessageSquareText,
   Pause,
   Play,
 } from "lucide-react";
@@ -14,6 +14,7 @@ import { PatientMono } from "@/components/patient/PatientPrimitives";
 import { cn } from "@/lib/utils";
 
 interface MessageDetail {
+  photos?: string[];
   id: string;
   role: "user" | "assistant";
   content: string;
@@ -196,7 +197,7 @@ export function ChatSessionDetails({ session, messages }: ChatSessionDetailsProp
                   </div>
                   {message.content && (
                     <div className="mt-2 pt-2 border-t border-white/10 text-white/90 text-[12.5px] leading-5 italic">
-                      "{message.content}"
+                      “{message.content}”
                     </div>
                   )}
                 </div>
@@ -234,7 +235,7 @@ export function ChatSessionDetails({ session, messages }: ChatSessionDetailsProp
                       : "bg-cr-sand-light text-cr-ink border border-cr-sand-deep"
                   )}
                 >
-                  <p>{message.content}</p>
+                  <p>{message.content}</p>{message.photos?.map((url, index) => <Image unoptimized width={240} height={180} key={url} src={url} alt={`Attached photo ${index + 1}`} className="my-2 max-h-48 rounded-xl object-contain"/>)}
                 </div>
               )}
             </div>

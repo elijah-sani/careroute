@@ -10,12 +10,12 @@ import { createClient } from "@/lib/supabase/server";
 interface ProvidersPageProps {
   searchParams: Promise<{
     session_id?: string;
-    emergency?: string;
+    emergency?: string; urgency?: string;
   }>;
 }
 
 export default async function ProvidersPage({ searchParams }: ProvidersPageProps) {
-  const { session_id, emergency } = await searchParams;
+  const { session_id, emergency, urgency } = await searchParams;
   const supabase = await createClient();
   const {
     data: { user },
@@ -25,7 +25,7 @@ export default async function ProvidersPage({ searchParams }: ProvidersPageProps
     redirect("/login");
   }
 
-  const emergencyMode = emergency === "1";
+  const emergencyMode = emergency === "1" || urgency === "emergency";
 
   const [sessionResult, providersResult] = await Promise.all([
     session_id
@@ -46,7 +46,7 @@ export default async function ProvidersPage({ searchParams }: ProvidersPageProps
   const providers: ProviderResultItem[] =
     providersResult.data
       ?.filter((provider) =>
-        emergencyMode ? provider.services.includes("emergency_care") : true,
+        emergencyMode ? provider.services.includes("emergency_care") : !sessionResult.data?.suggested_service_tags.length || sessionResult.data.suggested_service_tags.some(tag => provider.services.includes(tag)),
       )
       .map((provider) => ({
         id: provider.id,

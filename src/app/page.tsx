@@ -9,7 +9,9 @@ function formatVisitDate(value: string) {
   });
 }
 
-export default async function HomePage() {
+export default async function HomePage({searchParams}: {searchParams: Promise<{session_id?:string;mode?:string}>}) {
+  const params = await searchParams;
+  const initial = {initialSession: params.session_id, startChat: params.mode === "chat"};
   const supabase = await createClient();
   const {
     data: { user },
@@ -22,7 +24,7 @@ export default async function HomePage() {
       .eq("is_verified", true);
 
     return (
-      <PatientVoiceHome
+      <PatientVoiceHome {...initial}
         isAuthenticated={false}
         recentVisits={[]}
         activeAccessCodeCount={0}
@@ -75,7 +77,7 @@ export default async function HomePage() {
     })) ?? [];
 
   return (
-    <PatientVoiceHome
+    <PatientVoiceHome {...initial}
       isAuthenticated
       recentVisits={recentVisits}
       activeAccessCodeCount={accessCodesResult.count ?? 0}

@@ -1,39 +1,32 @@
-## CareRoute
+# CareRoute
 
-Healthcare navigation and personal health record web app with patient and provider portals.
+CareRoute opens with Speak and Type. Patients can continue conversations, attach private photos or voice notes, search verified providers, review a summary before sharing it and read the provider’s visit record. Providers use separate accounts to redeem a facility-specific code and record a visit.
 
-## Getting Started
+## Local development
 
-Run the development server:
+Use Node.js 24 and the pinned pnpm version.
 
-```bash
-pnpm dev
+```sh
+corepack pnpm install --frozen-lockfile
+cp .env.local.example .env.local
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Set the Supabase URL and anon key in `.env.local`, plus the server-only `SUPABASE_SERVICE_ROLE_KEY` and `GROQ_API_KEY`. Start the app with `corepack pnpm dev` and open the local URL it prints. The setup page at `/setup-check` displays the database connection and Groq configuration status.
 
-## Environment Check
+For a fresh Supabase database, apply these files in order.
 
-1. Add `.env.local` from `.env.local.example`.
-2. Run `pnpm dev`.
-3. Visit `/api/health`.
-4. Visit `/api/ai/health`.
-5. Visit `/setup-check`.
+1. `supabase/schema.sql`
+2. `supabase/rls.sql`
+3. `supabase/migrations/20261208_care_workflows.sql`
 
-## Supabase SQL
+For an existing installation of the original schema, apply just the migration. Use `supabase/seed.sql` only for fictional development data. Configure email confirmation and your project’s redirect URL in Supabase Auth. A trusted operator reviews facility credentials before enabling provider verification. Review accounts marked verified by the older automatic signup flow before enabling handoffs.
 
-Run the SQL setup in this order:
+The patient reviews and approves exactly the summary the named facility can read. Codes expire after one hour and support a single redemption. The patient can revoke access after redemption. A provider can finish a visit while the grant is open. Old codes without an approved summary must be reissued.
 
-1. `schema.sql`
-2. `rls.sql`
-3. `seed.sql`
+## AI and location
 
-See [`supabase/README.md`](./supabase/README.md) for SQL setup notes.
+Groq hosts the text, safety screen, vision, public reference search and transcription models. The patient’s browser handles map coordinates after a location request. Reminders are stored in Treatments, where patients can pause or resume them.
 
 ## Verification
 
-- `pnpm run typecheck`
-- `pnpm run lint`
-- `pnpm run build`
-
-Do not expose `SUPABASE_SERVICE_ROLE_KEY`, `GOOGLE_API_KEY`, or `GROQ_API_KEY` to the browser.
+Run `corepack pnpm typecheck`, `corepack pnpm lint`, `corepack pnpm test` and `corepack pnpm build`. The database regression test uses an isolated PostgreSQL engine with synthetic roles, grants and data. See [VerificationChecklist.md](./VerificationChecklist.md) for integration checks.

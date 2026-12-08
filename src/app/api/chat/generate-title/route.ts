@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { TITLE_GENERATION_PROMPT } from "@/lib/ai/prompts";
-import { callGemmaText } from "@/lib/ai/google";
+import { groqText } from "@/lib/ai/groq";
 import { generateTitleRequestSchema } from "@/lib/ai/schemas";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -65,8 +65,8 @@ export async function POST(request: Request) {
     }
 
     const context = `Patient: ${userMsg.content}`;
-    const prompt = `${TITLE_GENERATION_PROMPT}\n\n${context}`;
-    const rawTitle = await callGemmaText(prompt);
+
+    const rawTitle = await groqText(TITLE_GENERATION_PROMPT, context);
 
     // Sanitize: take first line, cap at 50 chars
     const title = rawTitle.split("\n")[0].trim().slice(0, 50) || "Triage Session";

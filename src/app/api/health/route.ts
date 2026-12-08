@@ -29,10 +29,7 @@ export async function GET() {
     SUPABASE_SERVICE_ROLE_KEY: hasEnvValue(
       process.env.SUPABASE_SERVICE_ROLE_KEY,
     ),
-    GOOGLE_API_KEY: hasEnvValue(process.env.GOOGLE_API_KEY),
-    GOOGLE_MODEL: hasEnvValue(process.env.GOOGLE_MODEL),
     GROQ_API_KEY: hasEnvValue(process.env.GROQ_API_KEY),
-    GROQ_SMALL_MODEL: hasEnvValue(process.env.GROQ_SMALL_MODEL),
   };
 
   let connected = false;
@@ -59,13 +56,13 @@ export async function GET() {
   }
 
   return NextResponse.json({
-    status: "ok",
+    status: connected ? "ok" : "unavailable",
     environment: process.env.APP_ENV || "development",
     env,
     supabase: {
       connected,
       providerCount,
-      ...(error ? { error } : {}),
+      ...(error ? { error: "Database unavailable" } : {}),
     },
     timestamp: new Date().toISOString(),
   });
