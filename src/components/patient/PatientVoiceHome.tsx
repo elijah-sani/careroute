@@ -89,6 +89,22 @@ interface PendingAttachment {
   uploading?: boolean;
 }
 
+function trapDialogTab(event: KeyboardEvent, dialog: HTMLElement | null) {
+  if (event.key !== "Tab" || !dialog) return;
+  const controls = Array.from(dialog.querySelectorAll<HTMLElement>(
+    'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)',
+  )).filter(control => control.getClientRects().length);
+  const first = controls[0];
+  const last = controls.at(-1);
+  if (event.shiftKey && document.activeElement === first && last) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last && first) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
 function getRelativeTimeString(dateString: string): string {
   const date = new Date(dateString);
   const now = new Date();
@@ -138,6 +154,52 @@ export function PatientVoiceHome({
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [isVoiceActive, setIsVoiceActive] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const [isMicrophoneReady, setIsMicrophoneReady] = useState(false);
+  const shellRef = useRef<HTMLDivElement>(null);
+  const sheetTrigger = useRef<HTMLButtonElement>(null);
+  const closeSheet = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!isSheetOpen) return;
+    closeSheet.current?.focus({ preventScroll: true });
+    function dismiss(event: KeyboardEvent) {
+      if (event.key === "Escape") setIsSheetOpen(false);
+      trapDialogTab(event, closeSheet.current?.closest("[role=dialog]") ?? null);
+    }
+    window.addEventListener("keydown", dismiss);
+    const trigger = sheetTrigger.current;
+    return () => {
+      window.removeEventListener("keydown", dismiss);
+      trigger?.focus({ preventScroll: true });
+    };
+  }, [isSheetOpen]);
+
+  // iOS and Android may resize only the visual viewport when the keyboard opens.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const shell = shellRef.current;
+    if (!viewport || !shell) return;
+    const fitKeyboard = () => {
+      const editing = document.activeElement?.matches("input, textarea, [contenteditable=true]");
+      if (editing && viewport.scale === 1 && window.innerHeight - viewport.height > 100) {
+        shell.style.setProperty("--cr-keyboard-height", `${viewport.height}px`);
+        shell.style.setProperty("--cr-keyboard-offset", `${viewport.offsetTop}px`);
+      } else {
+        shell.style.removeProperty("--cr-keyboard-height");
+        shell.style.removeProperty("--cr-keyboard-offset");
+      }
+    };
+    viewport.addEventListener("resize", fitKeyboard);
+    viewport.addEventListener("scroll", fitKeyboard);
+    shell.addEventListener("focusin", fitKeyboard);
+    shell.addEventListener("focusout", fitKeyboard);
+    return () => {
+      viewport.removeEventListener("resize", fitKeyboard);
+      viewport.removeEventListener("scroll", fitKeyboard);
+      shell.removeEventListener("focusin", fitKeyboard);
+      shell.removeEventListener("focusout", fitKeyboard);
+    };
+  }, []);
 
   // Chat state
   const [sessionState, setSessionState] = useState<"home" | "transcribing" | "chatting">(initialSession || startChat ? "chatting" : "home");
@@ -146,6 +208,7 @@ export function PatientVoiceHome({
   const [unsentVoice, setUnsentVoice] = useState<{blob: Blob; id: string; duration: string; session: string | null} | null>(null);
   const [inputMessage, setInputMessage] = useState("");
   const [isAiLoading, setIsAiLoading] = useState(false);
+  const showWelcome = sessionState === "home" || isVoiceActive;
   const [sessionId, setSessionId] = useState<string | null>(initialSession ?? null);
   const [sessionData, setSessionData] = useState<{ status: string; urgency_level: string; suggested_service_tags: string[]; provider_id?: string | null } | null>(null);
 
@@ -175,6 +238,7 @@ export function PatientVoiceHome({
     closeHistory.current?.focus();
     const dismiss = (event: KeyboardEvent) => {
       if (event.key === "Escape") setIsSidebarOpen(false);
+      trapDialogTab(event, closeHistory.current?.closest("[role=dialog]") ?? null);
     };
     window.addEventListener("keydown", dismiss);
     return () => { window.removeEventListener("keydown", dismiss); opener?.focus(); };
@@ -261,10 +325,8 @@ export function PatientVoiceHome({
   const animationFrameRef = useRef<number | null>(null);
   const sphereRef = useRef<HTMLDivElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
   const recordStartTimeRef = useRef<number>(0);
   const durationTimerRef = useRef<number | null>(null);
-  const chatBottomRef = useRef<HTMLDivElement | null>(null);
   const recordedVolumePointsRef = useRef<number[]>([]);
   const lastVolumePointTimeRef = useRef<number>(0);
   const isWaitingForUploadRef = useRef<boolean>(false);
@@ -275,6 +337,9 @@ export function PatientVoiceHome({
     const generation = ++recordingGeneration.current;
     setIsVoiceActive(true);
     setIsMuted(false);
+    setIsMicrophoneReady(false);
+    setAudioDuration("00:00");
+    setFeedback("");
     try {
       const AudioCtx = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) throw new Error("Microphone unavailable");
@@ -307,7 +372,9 @@ export function PatientVoiceHome({
         const average = sum / dataArray.length;
         const scale = 1.0 + (average / 255) * 0.65;
 
-        if (sphereRef.current) sphereRef.current.style.transform = `scale(${scale})`;
+        if (sphereRef.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          sphereRef.current.style.transform = `scale(${scale})`;
+        }
 
         const nowTime = audioContext.currentTime * 1000;
         if (nowTime - lastVolumePointTimeRef.current > 150) {
@@ -321,16 +388,17 @@ export function PatientVoiceHome({
 
       updateVolume();
 
-      audioChunksRef.current = [];
+      const audioChunks: Blob[] = [];
       const mediaRecorder = new MediaRecorder(stream);
       mediaRecorderRef.current = mediaRecorder;
 
       mediaRecorder.ondataavailable = (event) => {
-        if (event.data.size > 0) audioChunksRef.current.push(event.data);
+        if (event.data.size > 0) audioChunks.push(event.data);
       };
 
       mediaRecorder.onstop = () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: mediaRecorder.mimeType || "audio/webm" });
+        if (mediaRecorderRef.current !== mediaRecorder) return;
+        const audioBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || audioChunks[0]?.type || "audio/webm" });
         if (isWaitingForUploadRef.current && pendingVoiceMessageRef.current) {
           isWaitingForUploadRef.current = false;
           const { id, duration } = pendingVoiceMessageRef.current;
@@ -340,6 +408,7 @@ export function PatientVoiceHome({
       };
 
       mediaRecorder.start();
+      setIsMicrophoneReady(true);
       recordStartTimeRef.current = audioContext.currentTime;
 
       const updateDuration = () => {
@@ -351,6 +420,7 @@ export function PatientVoiceHome({
       updateDuration();
       durationTimerRef.current = window.setInterval(updateDuration, 1000);
     } catch {
+      if (generation !== recordingGeneration.current) return;
       stopAudioListening();
       setFeedback("Microphone unavailable. Check microphone permission or choose Type.");
       setIsVoiceActive(false);
@@ -412,7 +482,9 @@ export function PatientVoiceHome({
     []
   );
 
+  const messageLoadGeneration = useRef(0);
   const fetchSessionMessages = useCallback(async (sid: string, targetLeafId?: string) => {
+    const generation = ++messageLoadGeneration.current;
     const supabase = createClient();
 
     // Fetch session details to check triage status and title
@@ -421,10 +493,6 @@ export function PatientVoiceHome({
       .select("title, status, urgency_level, suggested_service_tags, provider_id")
       .eq("id", sid)
       .maybeSingle();
-
-    if (sessionRow) {
-      setSessionData(sessionRow);
-    }
 
     const { data: dbMessages, error } = await supabase
       .from("chat_messages")
@@ -448,6 +516,8 @@ export function PatientVoiceHome({
         reminder: actions.reminder === true, duration: row.duration ?? undefined, volumePoints: row.volume_points ?? undefined,
         safetyWarning: row.safety_warning, safetyCategory: row.safety_category, patientSafetyMessage: row.patient_safety_message, flagged: row.flagged };
     }));
+    if (generation !== messageLoadGeneration.current) return;
+    setSessionData(sessionRow);
     setChatMessages(mapped);
     maybeGenerateTitle(sid, mapped, sessionRow?.title ?? undefined);
   }, [maybeGenerateTitle]);
@@ -478,6 +548,7 @@ export function PatientVoiceHome({
     if (error || !data) { setFeedback("Could not delete this conversation."); return; }
     setSidebarSessions((prev) => prev.filter((s) => s.id !== sid));
     if (sessionId === sid) {
+      messageLoadGeneration.current++;
       setSessionState("home");
       setChatMessages([]);
       setSessionId(null);
@@ -536,6 +607,7 @@ export function PatientVoiceHome({
   };
 
   const handleEditMessage = async (id: string, newText: string) => {
+    if (isAiLoading || sessionState === "transcribing") return;
     const previous = chatMessages.find(row => row.id === id);
     if (!previous) return;
     setEditingMessageId(null);
@@ -553,7 +625,10 @@ export function PatientVoiceHome({
   ) => {
     try {
       const formData = new FormData();
-      formData.append("audio", blob, "voice-note.webm");
+      const extensions: Record<string, string> = {
+        "audio/mp4": "m4a", "audio/ogg": "ogg", "audio/wav": "wav", "audio/mpeg": "mp3",
+      };
+      formData.append("audio", blob, `voice-note.${extensions[blob.type.split(";")[0]] ?? "webm"}`);
       if (sessionId) formData.append("session_id", sessionId);
       formData.set("duration", duration);
 
@@ -585,13 +660,10 @@ export function PatientVoiceHome({
   const handleVoiceSend = () => {
     if (mediaRecorderRef.current?.state !== "recording") { setFeedback("Wait for the microphone to start or choose Type."); return; }
     const finalDuration = audioDuration || "00:00";
-    stopAudioListening();
     setIsVoiceActive(false);
     setSessionState("transcribing");
 
-    if (typeof window !== "undefined") {
-      window.history.pushState(null, "", "?mode=chat");
-    }
+    if (!sessionId) window.history.replaceState(null, "", "?mode=chat");
 
     let finalPoints = [...recordedVolumePointsRef.current];
     if (finalPoints.length > 40) {
@@ -617,6 +689,7 @@ export function PatientVoiceHome({
 
     pendingVoiceMessageRef.current = { id: voiceMessageId, duration: finalDuration, volumePoints: finalPoints };
     isWaitingForUploadRef.current = true;
+    stopAudioListening();
   };
 
   // ── Image Attachment Handlers ─────────────────────────────────────────────
@@ -660,12 +733,12 @@ export function PatientVoiceHome({
 
   // ── Auto-grow textarea ────────────────────────────────────────────────────
 
-  const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setInputMessage(e.target.value);
-    const el = e.target;
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
-  };
+  }, [inputMessage, showWelcome]);
 
   // ── Effects ───────────────────────────────────────────────────────────────
 
@@ -678,10 +751,11 @@ export function PatientVoiceHome({
   }, [initialSession, fetchSessionMessages]);
 
   useEffect(() => {
-    if (sessionState !== "home") {
-      chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (!showWelcome) {
+      const thread = chatContainerRef.current;
+      if (thread) thread.scrollTop = thread.scrollHeight;
     }
-  }, [chatMessages, sessionState]);
+  }, [chatMessages, sessionState, showWelcome]);
 
   // Copy and flag handlers
   const handleCopyText = useCallback((text: string, msgId: string) => {
@@ -726,7 +800,7 @@ export function PatientVoiceHome({
   const scrollToBottom = useCallback(() => {
     chatContainerRef.current?.scrollTo({
       top: chatContainerRef.current.scrollHeight,
-      behavior: "smooth",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
     });
   }, []);
 
@@ -763,7 +837,7 @@ export function PatientVoiceHome({
     if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 60) {
       if (deltaX > 0) {
         // Swipe left-to-right (right swipe): open sidebar on home page
-        if (sessionState === "home") {
+        if (sessionState === "home" && !isVoiceActive) {
           setIsSidebarOpen(true);
           setIsSheetOpen(false);
         }
@@ -797,15 +871,16 @@ export function PatientVoiceHome({
 
   return (
     <main
+      data-workspace="care-home"
       className={cn(
         "cr-page relative min-h-screen overflow-hidden",
         sessionState !== "home" ? "no-gradient" : ""
       )}
       onTouchStart={handleMainTouchStart}
       onTouchEnd={handleMainTouchEnd}
-      onDragOver={sessionState !== "home" ? handleDragOver : undefined}
-      onDragLeave={sessionState !== "home" ? handleDragLeave : undefined}
-      onDrop={sessionState !== "home" ? handleDrop : undefined}
+      onDragOver={!showWelcome ? handleDragOver : undefined}
+      onDragLeave={!showWelcome ? handleDragLeave : undefined}
+      onDrop={!showWelcome ? handleDrop : undefined}
     >
       {feedback && <div role="alert" className="fixed left-1/2 top-16 z-50 w-[min(90%,34rem)] -translate-x-1/2 rounded-2xl border border-cr-sand-deep bg-white p-3 text-sm shadow">{feedback}{unsentVoice && unsentVoice.session === sessionId && <button className="ml-2 underline" onClick={() => { setFeedback(""); setSessionState("transcribing"); void uploadAndProcessAudio(unsentVoice.blob,unsentVoice.id,unsentVoice.duration); }}>Retry recording</button>}</div>}
       {/* Drag-to-attach overlay */}
@@ -813,7 +888,7 @@ export function PatientVoiceHome({
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-cr-teal/10 backdrop-blur-sm">
           <div className="rounded-2xl border-2 border-dashed border-cr-teal bg-white/80 px-10 py-8 text-center shadow-xl">
             <p className="text-lg font-semibold text-cr-teal">Drop image to attach</p>
-            <p className="mt-1 text-sm text-cr-ink-secondary">JPEG or PNG accepted</p>
+            <p className="mt-1 text-sm text-cr-ink-secondary">JPEG, PNG or WebP accepted</p>
           </div>
         </div>
       )}
@@ -849,35 +924,44 @@ export function PatientVoiceHome({
       `}</style>
 
       <div
+        ref={shellRef}
+        inert={isSidebarOpen || isSheetOpen}
         className={cn(
-          "relative z-20 mx-auto flex h-[100dvh] max-h-[100dvh] w-full flex-col pt-5 overflow-hidden transition-transform duration-300 ease-in-out",
+          "cr-home-shell relative z-20 mx-auto flex w-full flex-col overflow-hidden transition-transform duration-300 ease-in-out",
           sessionState !== "home" ? "pb-0" : "pb-5",
-          isSidebarOpen ? "translate-x-[85vw] rounded-[20px]" : ""
+          isSidebarOpen ? "translate-x-[min(85vw,340px)] rounded-[20px]" : ""
         )}
       >
 
         {/* ── Top Nav Bar ── */}
         <div
-          className="relative flex items-center justify-between max-w-5xl mx-auto w-full px-4 sm:px-6"
+          className="cr-home-nav mx-auto grid w-full max-w-5xl shrink-0 items-center px-3 sm:px-6"
           style={{ animation: "crReveal 0.6s ease-out both" }}
         >
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-0.5 sm:gap-3">
             <button
               type="button"
               onClick={() => {
                 setIsSidebarOpen(true);
                 setIsSheetOpen(false);
               }}
-              className="text-cr-ink-secondary transition hover:text-cr-ink"
-              ref={openHistory} aria-expanded={isSidebarOpen} aria-label="Toggle sidebar"
+              className="grid size-9 shrink-0 place-items-center rounded-full text-cr-ink-secondary transition hover:text-cr-ink sm:size-11"
+              disabled={isVoiceActive || sessionState === "transcribing"}
+              ref={openHistory} aria-expanded={isSidebarOpen} aria-controls="cr-history" aria-label="Open conversation history"
             >
               <History className="size-[22px]" />
             </button>
-            {sessionState !== "home" && (
+            {!showWelcome && (
               <button
                 type="button"
                 onClick={() => {
+                  messageLoadGeneration.current++;
                   setSessionState("home");
+                  setFeedback("");
+                  setInputMessage("");
+                  setEditingMessageId(null);
+                  setSessionData(null);
+                  attachments.forEach(item => URL.revokeObjectURL(item.previewUrl));
                   setChatMessages([]);
                   setSessionId(null);
                   setAttachments([]);
@@ -887,7 +971,8 @@ export function PatientVoiceHome({
                     window.history.pushState(null, "", window.location.pathname);
                   }
                 }}
-                className="text-cr-ink-secondary transition hover:text-cr-ink flex items-center gap-0.5 text-sm font-medium"
+                className="flex min-h-9 items-center gap-0.5 rounded-full text-xs font-medium text-cr-ink-secondary transition hover:text-cr-ink sm:min-h-11 sm:text-sm"
+                disabled={sessionState === "transcribing"}
                 aria-label="Close chat session"
               >
                 <ChevronLeft className="size-4 shrink-0" />
@@ -898,13 +983,13 @@ export function PatientVoiceHome({
 
           <span
             style={{ fontFamily: "var(--font-albert), sans-serif", fontWeight: 500 }}
-            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-[17px] tracking-tight text-cr-ink"
+            className="justify-self-center whitespace-nowrap text-[17px] tracking-tight text-cr-ink"
           >
             CareRoute
           </span>
 
           {isAuthenticated ? (
-            <Link href="/profile" aria-label="Profile" className="flex items-center justify-center">
+            <Link href="/profile" aria-label="Profile" className="flex size-11 items-center justify-center rounded-full justify-self-end">
               <span className="flex size-8 items-center justify-center rounded-full bg-cr-teal/12">
                 <span className="flex size-6 items-center justify-center rounded-full bg-cr-teal text-[11px] font-semibold text-white">
                   {profileName ? profileName[0].toUpperCase() : <UserRound className="size-3" />}
@@ -914,27 +999,27 @@ export function PatientVoiceHome({
           ) : (
             <Link
               href="/provider/login"
-              className="rounded-full border border-cr-sand-deep bg-white px-4 py-2 text-sm text-cr-ink-secondary"
+              className="min-h-9 justify-self-end inline-flex items-center rounded-full border border-cr-sand-deep bg-white px-1.5 text-center text-xs leading-tight text-cr-ink-secondary sm:min-h-11 sm:px-4 sm:text-sm"
             >
               Provider sign in
             </Link>
           )}
         </div>
 
-        {sessionState === "home" && !isVoiceActive && <nav aria-label="Patient workspace" className="flex justify-center gap-5 px-4 py-2 text-xs font-medium text-cr-ink-secondary sm:text-sm">
-          <Link href="/chats">Conversations</Link><Link href="/providers">Find care</Link><Link href="/timeline">Care timeline</Link>
+        {sessionState === "home" && !isVoiceActive && <nav aria-label="Patient workspace" className="flex shrink-0 flex-wrap justify-center gap-x-4 px-4 text-xs sm:gap-x-5 font-medium text-cr-ink-secondary sm:text-sm">
+          <Link className="inline-flex min-h-8 items-center" href="/chats">Conversations</Link><Link className="inline-flex min-h-8 items-center" href="/providers">Find care</Link><Link className="inline-flex min-h-8 items-center" href="/timeline">Care timeline</Link>
         </nav>}
         {/* ── Main Content Area ── */}
         <div
           className={cn(
             "relative flex flex-1 flex-col w-full z-10 transition-all duration-300 min-h-0 overflow-hidden",
-            sessionState !== "home"
-              ? "justify-between pb-0 pt-0 items-stretch"
-              : "items-center justify-center pb-28 pt-8 text-center"
+            !showWelcome
+              ? "items-stretch"
+              : cn("cr-welcome items-center text-center", isVoiceActive && "cr-welcome-recording")
           )}
         >
           {/* Home Welcome Text */}
-          {sessionState === "home" && (
+          {showWelcome && (
             <div
               className={cn(
                 "flex flex-col items-center justify-center transition-all duration-500 ease-in-out max-w-5xl mx-auto w-full px-4 sm:px-6",
@@ -942,7 +1027,7 @@ export function PatientVoiceHome({
               )}
             >
               <div
-                className="mt-6 flex items-end gap-[5px]"
+                className="cr-welcome-wave flex items-end gap-[5px]"
                 style={{ animation: "crReveal 0.6s ease-out both", animationDelay: "0.3s" }}
               >
                 {[22, 34, 18, 30, 24, 36, 16].map((height, index) => (
@@ -954,7 +1039,7 @@ export function PatientVoiceHome({
                 ))}
               </div>
               <h1
-                className="mt-5 font-cr-display text-[clamp(28px,4vw,48px)] font-medium text-cr-ink"
+                className="mt-3 [overflow-wrap:anywhere] font-cr-display text-[clamp(28px,4vw,48px)] font-medium text-cr-ink"
                 style={{ animation: "crReveal 0.6s ease-out both", animationDelay: "0.45s" }}
               >
                 {greeting}
@@ -969,17 +1054,17 @@ export function PatientVoiceHome({
           )}
 
           {/* Voice Visualizer (home mode) */}
-          {sessionState === "home" && (
+          {showWelcome && (
             <div
               className={cn(
-                "absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none transition-all duration-700 ease-in-out",
+                "cr-recording-visual absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none transition-all duration-700 ease-in-out",
                 isVoiceActive ? "opacity-100 scale-100" : "opacity-0 scale-90"
               )}
-              style={{ paddingBottom: "110px" }}
+              aria-hidden={!isVoiceActive}
             >
               <div
                 ref={sphereRef}
-                className="relative flex size-[240px] items-center justify-center select-none sm:size-[280px] transition-transform duration-75 origin-center"
+                className="cr-recording-orb relative flex items-center justify-center select-none transition-transform duration-75 origin-center"
               >
                 <svg viewBox="0 0 200 200" className="absolute size-full opacity-35"
                   style={{ animation: "crSpinClockwise 16s linear infinite, crPulseVisualizer 4s ease-in-out infinite" }}>
@@ -1010,11 +1095,11 @@ export function PatientVoiceHome({
           )}
 
           {/* Home Action Buttons */}
-          {sessionState === "home" && (
+          {showWelcome && (
             <div
               className={cn(
                 "relative mt-6 flex flex-row items-center justify-center transition-all duration-700 ease-in-out max-w-5xl mx-auto w-full px-4 sm:px-6",
-                isVoiceActive ? "translate-y-[26vh] sm:translate-y-[30vh] gap-6 sm:gap-8" : "translate-y-0 gap-3"
+                isVoiceActive ? "cr-recording-actions gap-5 sm:gap-8" : "gap-3"
               )}
               style={{ zIndex: 25, animation: "crReveal 0.6s ease-out both", animationDelay: "0.65s" }}
             >
@@ -1025,8 +1110,9 @@ export function PatientVoiceHome({
                   if (isVoiceActive) {
                     stopAudioListening();
                     setIsVoiceActive(false);
+                    setFeedback("");
                   } else {
-                    if (!isAuthenticated) { router.push("/login"); return; }
+                    if (!isAuthenticated) { router.push("/login?mode=chat"); return; }
                     setSessionState("chatting");
                     setChatMessages([]);
                     if (typeof window !== "undefined") {
@@ -1068,7 +1154,9 @@ export function PatientVoiceHome({
                     : "bg-cr-teal text-white min-h-[44px] px-5 rounded-full hover:opacity-95 w-[110px] h-[44px]"
                 )}
                 style={!isVoiceActive ? { color: "white" } : undefined}
+                disabled={isVoiceActive && !isMicrophoneReady}
                 aria-label={isVoiceActive ? (isMuted ? "Unmute microphone" : "Mute microphone") : "Speak"}
+                aria-pressed={isVoiceActive ? isMuted : undefined}
               >
                 {isVoiceActive && !isMuted && (
                   <span className="absolute inset-0 rounded-full border border-cr-teal animate-ping opacity-35" />
@@ -1087,6 +1175,8 @@ export function PatientVoiceHome({
                   "transition-all duration-500 ease-in-out flex items-center justify-center rounded-full border border-cr-sand-deep bg-white text-cr-teal hover:bg-cr-sand-light active:scale-95 hover:shadow-sm shadow-sm",
                   isVoiceActive ? "size-12 opacity-100 scale-100 pointer-events-auto" : "size-0 opacity-0 scale-50 pointer-events-none overflow-hidden"
                 )}
+                disabled={!isVoiceActive || !isMicrophoneReady}
+                aria-hidden={!isVoiceActive}
                 aria-label="Send voice input"
               >
                 <Check className="size-5 shrink-0" />
@@ -1095,9 +1185,9 @@ export function PatientVoiceHome({
           )}
 
           {/* ── Chat Thread ── */}
-          {sessionState !== "home" && (
-            <div className="w-full flex-1 flex flex-col mt-4 overflow-hidden text-left relative">
-              <div ref={chatContainerRef} onScroll={handleScroll} className="flex-1 overflow-y-auto pb-28 pt-6 px-4 cr-scrollbar-premium relative">
+          {!showWelcome && (
+            <div className="relative mt-2 flex min-h-0 w-full flex-1 flex-col overflow-hidden text-left sm:mt-4">
+              <div ref={chatContainerRef} onScroll={handleScroll} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-4 sm:px-4 sm:pt-6 cr-scrollbar-premium">
                 <div className="max-w-2xl mx-auto space-y-4 w-full">
                   {chatMessages.map((message) => {
                   const waveBars =
@@ -1146,7 +1236,7 @@ export function PatientVoiceHome({
                             </PatientMono>
                           </div>
                           {message.content && (
-                            <div className="mt-2 pt-2 border-t border-white/10 text-white/90 text-[12.5px] leading-5 italic">
+                            <div className="mt-2 pt-2 border-t border-white/10 text-white/90 text-[12.5px] leading-5 italic [overflow-wrap:anywhere]">
                               “{message.content}”
                             </div>
                           )}
@@ -1182,7 +1272,7 @@ export function PatientVoiceHome({
                       {/* Message bubble */}
                       <div
                         className={cn(
-                          "max-w-[82%] rounded-[22px] px-4 py-3 text-sm leading-6 w-full sm:max-w-[82%]",
+                          "w-full max-w-[92%] min-w-0 rounded-[22px] px-3 py-3 text-sm leading-6 [overflow-wrap:anywhere] sm:max-w-[82%] sm:px-4",
                           message.role === "user"
                             ? "bg-cr-teal text-white"
                             : "bg-cr-sand-light text-cr-ink flex flex-col gap-1"
@@ -1191,14 +1281,15 @@ export function PatientVoiceHome({
                         {editingMessageId === message.id ? (
                           <div className="flex flex-col gap-2 w-full">
                             <textarea
+                              aria-label="Correct your message"
                               maxLength={488}
                               value={editingText}
                               onChange={(e) => setEditingText(e.target.value)}
-                              className="w-full bg-transparent text-white border-0 outline-none resize-none text-sm focus:ring-0 p-0"
+                              className="w-full bg-transparent text-white border-0 outline-none resize-none text-base sm:text-sm focus:ring-0 p-0"
                               rows={Math.min(5, Math.max(1, editingText.split("\n").length))}
                               autoFocus
                             />
-                            <div className="flex items-center justify-end gap-2 border-t border-white/10 pt-2">
+                            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/10 pt-2">
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1226,7 +1317,7 @@ export function PatientVoiceHome({
                           <p className="whitespace-pre-line">{renderFormattedContent(message.content)}</p>
                         )}
 
-                        {message.photoUrls?.map((url, index) => <Image unoptimized width={240} height={180} key={url} alt={`Attached photo ${index + 1}`} src={url} className="my-2 max-h-48 rounded-xl object-contain"/>)}
+                        {message.photoUrls?.map((url, index) => <Image unoptimized width={240} height={180} key={url} alt={`Attached photo ${index + 1}`} src={url} className="my-2 h-auto max-h-48 max-w-full rounded-xl object-contain"/>)}
                         {message.links?.map(link => <a key={link.url} className="underline" href={link.url} target="_blank" rel="noreferrer">{link.title}</a>)}
                         {message.reminder && <Link href="/treatments" className="underline">Review reminder</Link>}
                         {message.directory && !message.safetyWarning && <Link href={`/providers?session_id=${message.sessionId}`} className="underline">Find a provider</Link>}
@@ -1236,7 +1327,7 @@ export function PatientVoiceHome({
                             {sessionData?.provider_id && (
                               <Link
                                 href={`/providers?session_id=${message.sessionId}&provider=${sessionData.provider_id}`}
-                                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-cr-teal px-4 text-xs font-semibold text-white hover:opacity-95 shadow-sm transition"
+                                className="inline-flex min-h-11 items-center justify-center py-2 text-center gap-1.5 rounded-full bg-cr-teal px-4 text-xs font-semibold text-white hover:opacity-95 shadow-sm transition"
                               >
                                 <MapPin className="size-3.5" />
                                 See Provider Location
@@ -1246,7 +1337,7 @@ export function PatientVoiceHome({
                             {safetyCta && (
                               <Link
                                 href={`/providers?session_id=${message.sessionId}&emergency=1`}
-                                className="inline-flex h-9 items-center justify-center gap-2 rounded-full border border-cr-coral bg-white px-4 text-xs font-semibold text-cr-coral hover:bg-red-50 shadow-sm transition"
+                                className="inline-flex min-h-11 items-center justify-center py-2 text-center gap-2 rounded-full border border-cr-coral bg-white px-4 text-xs font-semibold text-cr-coral hover:bg-red-50 shadow-sm transition"
                               >
                                 <AlertTriangle className="size-3.5" />
                                 Find emergency care near you
@@ -1262,8 +1353,8 @@ export function PatientVoiceHome({
                           <button
                             type="button"
                             onClick={() => handleCopyText(message.content, message.id)}
-                            className="flex items-center gap-1 p-0.5 hover:text-cr-teal transition-colors active:scale-95 text-[11px]"
-                            title="Copy message text"
+                            className="inline-flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-full hover:text-cr-teal transition-colors active:scale-95 text-[11px]"
+                            title="Copy message text" aria-label="Copy message text"
                           >
                             {copiedMessageId === message.id ? (
                               <span className="font-semibold text-cr-teal">Copied</span>
@@ -1275,10 +1366,11 @@ export function PatientVoiceHome({
                             type="button"
                             onClick={() => handleToggleFlag(message.id, !!message.flagged)}
                             className={cn(
-                              "p-0.5 hover:text-cr-teal transition-colors active:scale-95",
+                              "grid size-8 place-items-center rounded-full hover:text-cr-teal transition-colors active:scale-95",
                               message.flagged ? "text-cr-coral hover:text-red-600" : ""
                             )}
                             title={message.flagged ? "Unflag message" : "Flag message"}
+                            aria-label="Flag message" aria-pressed={!!message.flagged}
                           >
                             <Flag className={cn("size-3.5", message.flagged ? "fill-cr-coral text-cr-coral" : "")} />
                           </button>
@@ -1297,7 +1389,7 @@ export function PatientVoiceHome({
                               setEditingMessageId(message.id);
                               setEditingText(message.content);
                             }}
-                            className="flex items-center gap-1 p-0.5 hover:text-cr-teal transition-colors active:scale-95 text-[11px]"
+                            className="inline-flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-full hover:text-cr-teal transition-colors active:scale-95 text-[11px]"
                             title="Send a correction" aria-label="Send a correction"
                           >
                             <Pencil className="size-3.5" />
@@ -1315,23 +1407,20 @@ export function PatientVoiceHome({
                     <div className="rounded-[22px] bg-cr-sand-light px-4 py-3 max-w-[85%]">
                       <div className="flex items-center gap-2">
                         <span className="size-2 shrink-0 rounded-full bg-cr-teal animate-ping" />
-                        <span className="text-[12.5px] font-medium text-cr-ink-secondary">
+                        <span role="status" className="text-[12.5px] font-medium text-cr-ink-secondary">
                           {statusText}
                         </span>
                       </div>
                     </div>
                   </div>
                 )}
-                <div ref={chatBottomRef} className="h-2" />
+                <div className="h-2" />
                 </div>
               </div>
 
               {/* ── Composer ── */}
               <div
-                className={cn(
-                  "absolute bottom-0 left-0 right-0 bg-gradient-to-t from-cr-canvas via-cr-canvas/95 to-transparent pt-8 pb-4 transition-all duration-700 ease-in-out z-20 w-full",
-                  (sessionState === "chatting" || sessionState === "transcribing") ? "opacity-100 translate-y-0 pointer-events-auto" : "opacity-0 translate-y-6 pointer-events-none"
-                )}
+                className="cr-composer relative z-20 w-full shrink-0 bg-gradient-to-t from-cr-canvas via-cr-canvas/95 to-transparent pt-2"
               >
                 {/* Floating Scroll to Bottom Button */}
                 {showScrollBottom && chatMessages.length > 0 && (
@@ -1339,7 +1428,7 @@ export function PatientVoiceHome({
                     <button
                       type="button"
                       onClick={scrollToBottom}
-                      className="pointer-events-auto absolute right-4 flex size-9 items-center justify-center rounded-full bg-cr-sand-light text-cr-ink-secondary/70 shadow-sm hover:bg-cr-sand-deep/40 hover:text-cr-ink active:scale-95 transition"
+                      className="pointer-events-auto absolute right-4 -top-3 flex size-10 items-center justify-center rounded-full bg-cr-sand-light text-cr-ink-secondary/70 shadow-sm hover:bg-cr-sand-deep/40 hover:text-cr-ink active:scale-95 transition"
                       aria-label="Scroll to bottom"
                     >
                       <ChevronDown className="size-5" />
@@ -1347,7 +1436,7 @@ export function PatientVoiceHome({
                   </div>
                 )}
 
-                <div className="max-w-2xl mx-auto px-4">
+                <div className="mx-auto max-w-2xl px-3 sm:px-4">
                 <p className="mb-1 text-center text-xs text-cr-ink-secondary">Groq processes the text, voice and photos you send.</p>
                 {/* Attachment thumbnails */}
                 {attachments.length > 0 && (
@@ -1377,7 +1466,7 @@ export function PatientVoiceHome({
                   </div>
                 )}
 
-                <div className="flex items-end gap-3 w-full pb-0.5">
+                <div className="flex w-full items-end gap-2 pb-0.5 sm:gap-3">
                   {/* File selection trigger */}
                   <input
                     type="file"
@@ -1396,23 +1485,23 @@ export function PatientVoiceHome({
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={sessionState === "transcribing" || attachments.length >= 3}
-                    className="flex shrink-0 size-10 items-center justify-center rounded-full bg-cr-sand-light text-cr-ink-secondary/70 shadow-sm hover:bg-cr-sand-deep/40 hover:text-cr-ink transition disabled:opacity-30 disabled:pointer-events-none"
+                    className="flex shrink-0 size-11 items-center justify-center rounded-full bg-cr-sand-light text-cr-ink-secondary/70 shadow-sm hover:bg-cr-sand-deep/40 hover:text-cr-ink transition disabled:opacity-30 disabled:pointer-events-none"
                     aria-label="Attach images"
                   >
                     <Plus className="size-5" />
                   </button>
 
                   {/* Input Pill Capsule */}
-                  <div className="flex-1 flex items-end gap-2 rounded-[22px] bg-cr-sand-light px-3 py-1 shadow-sm">
+                  <div className="flex min-w-0 flex-1 items-end gap-1 rounded-[22px] bg-cr-sand-light px-2 py-1 shadow-sm sm:gap-2 sm:px-3">
                     {/* Auto-growing textarea */}
                     <textarea
                       aria-label="Message CareRoute"
                       ref={textareaRef}
                       value={inputMessage}
-                      onChange={handleTextareaChange}
+                      onChange={(event) => setInputMessage(event.target.value)}
                       onPaste={handlePaste}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey) {
+                        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                           e.preventDefault();
                           if (hasContent && !isAiLoading && sessionState !== "transcribing") {
                             sendMessage(inputMessage.trim(), attachments);
@@ -1423,7 +1512,7 @@ export function PatientVoiceHome({
                       maxLength={500}
                       placeholder={sessionState === "transcribing" ? "AI is thinking..." : "Message CareRoute..."}
                       disabled={sessionState === "transcribing"}
-                      className="flex-1 min-h-0 border-0 bg-transparent px-1 py-2 text-sm resize-none overflow-y-auto focus:outline-none focus:ring-0 focus:border-0 focus-visible:ring-0 focus-visible:outline-none text-cr-ink max-h-[140px]"
+                      className="min-w-0 flex-1 min-h-0 border-0 bg-transparent px-1 py-2 text-base sm:text-sm resize-none overflow-y-auto focus:outline-none focus:ring-0 focus:border-0 focus-visible:ring-0 focus-visible:outline-none text-cr-ink max-h-[140px]"
                       style={{ lineHeight: "1.5" }}
                     />
 
@@ -1433,8 +1522,6 @@ export function PatientVoiceHome({
                       onClick={() => {
                         if (composerMode === "stop") {
                           abortControllerRef.current?.abort();
-                          setIsAiLoading(false);
-                          setSessionState("chatting");
                         } else if (composerMode === "send") {
                           if (inputMessage.trim() || attachments.length > 0) {
                             sendMessage(inputMessage.trim(), attachments);
@@ -1443,15 +1530,12 @@ export function PatientVoiceHome({
                           // mic — trigger voice mode
                           if (!isAuthenticated) { router.push("/login"); return; }
                           void startAudioListening();
-                          setSessionState("home");
-                          if (typeof window !== "undefined") {
-                            window.history.pushState(null, "", window.location.pathname);
-                          }
+                           setIsSheetOpen(false);
                         }
                       }}
                       disabled={sessionState === "transcribing" && composerMode !== "stop"}
                       className={cn(
-                        "flex shrink-0 size-10 items-center justify-center rounded-full transition active:scale-95",
+                        "flex shrink-0 size-11 items-center justify-center rounded-full transition active:scale-95",
                         composerMode === "stop"
                           ? "bg-cr-coral text-white hover:opacity-90"
                           : composerMode === "send"
@@ -1498,7 +1582,8 @@ export function PatientVoiceHome({
           <button
             type="button"
             onClick={() => setIsSheetOpen((current) => !current)}
-            className="absolute inset-x-0 bottom-10 z-20 mx-auto flex w-fit flex-col items-center gap-2 text-cr-ink-muted"
+            ref={sheetTrigger} aria-controls="cr-care-sheet" aria-expanded={isSheetOpen}
+            className="cr-care-trigger absolute inset-x-0 z-20 mx-auto flex min-h-11 w-fit flex-col items-center justify-center gap-1 rounded-xl px-3 text-cr-ink-secondary"
             style={{ animation: "crReveal 0.6s ease-out both", animationDelay: "0.8s" }}
           >
             <span
@@ -1511,15 +1596,11 @@ export function PatientVoiceHome({
           </button>
         )}
 
-        {/* Dim overlay on pushed content — clicking closes the sidebar */}
-        {isSidebarOpen && (
-          <div
-            className="absolute inset-0 z-50 bg-black/30 rounded-[20px] cursor-pointer"
-            onClick={() => setIsSidebarOpen(false)}
-            aria-hidden="true"
-          />
-        )}
       </div>
+
+      {isSidebarOpen && (
+        <div className="fixed inset-0 z-30 cursor-pointer bg-black/30" onClick={() => setIsSidebarOpen(false)} aria-hidden="true" />
+      )}
 
       {/* Sheet backdrop */}
       {isSheetOpen && sessionState === "home" && (
@@ -1532,19 +1613,20 @@ export function PatientVoiceHome({
 
       {/* Bottom sheet */}
       {sessionState === "home" && (
-        <section
+        <section id="cr-care-sheet" aria-hidden={!isSheetOpen || isSidebarOpen} role="dialog" aria-label="My care" aria-modal={isSheetOpen || undefined} inert={!isSheetOpen || isSidebarOpen}
           className={cn(
-            "absolute inset-x-0 bottom-0 z-40 mx-auto flex max-w-5xl flex-col rounded-t-[28px] border border-cr-sand-deep bg-cr-canvas px-4 pb-6 pt-4 transition duration-300 ease-out sm:px-6",
+            "cr-care-sheet absolute inset-x-0 bottom-0 z-40 mx-auto flex max-w-5xl flex-col rounded-t-[28px] border border-cr-sand-deep bg-cr-canvas px-4 pt-1 transition duration-300 ease-out sm:px-6",
             sheetHeightClass,
           )}
         >
           <button
             type="button"
             onClick={() => setIsSheetOpen((current) => !current)}
-            className="mx-auto mb-4 h-1.5 w-14 rounded-full bg-cr-sand-deep"
-            aria-label="Toggle sheet"
-          />
-          <div className="flex flex-col gap-2 w-full pb-2">
+            ref={closeSheet}
+            className="mx-auto grid min-h-11 w-16 shrink-0 place-items-center rounded-full"
+            aria-label="Close My care"
+          ><span aria-hidden="true" className="h-1.5 w-14 rounded-full bg-cr-sand-deep" /></button>
+          <div className="flex min-h-0 w-full flex-col gap-2 overflow-y-auto overscroll-contain p-1 [overflow-wrap:anywhere]">
             {recentVisits[0] && <Link className="rounded-2xl bg-cr-sand-light p-4" href={`/history/${recentVisits[0].id}`}><span className="block text-xs text-cr-ink-secondary">Latest visit · {recentVisits[0].detail}</span><strong>{recentVisits[0].title}</strong></Link>}
             <Link className="rounded-2xl border border-cr-sand-deep bg-white p-4 text-sm" href="/notifications">Notifications · {unreadNotificationCount} unread</Link>
             <Link className="rounded-2xl border border-cr-sand-deep bg-white p-4 text-sm" href="/treatments">Treatments and reminders</Link>
@@ -1596,7 +1678,7 @@ export function PatientVoiceHome({
 
       {/* ── Sliding History Sidebar ── */}
       {/* Sidebar Drawer panel */}
-      <aside inert={!isSidebarOpen} aria-label="Conversation history"
+      <aside id="cr-history" aria-hidden={!isSidebarOpen} inert={!isSidebarOpen} role="dialog" aria-modal={isSidebarOpen || undefined} aria-label="Conversation history"
         className={cn(
           "fixed inset-y-0 left-0 z-40 w-[85vw] max-w-[340px] bg-cr-canvas border-r border-[#F0ECE4] flex flex-col transition-transform duration-300 ease-in-out",
           isSidebarOpen ? "translate-x-0" : "-translate-x-full pointer-events-none"
@@ -1609,11 +1691,11 @@ export function PatientVoiceHome({
             className="text-[17px] tracking-tight text-cr-ink"
           >
             History
-          </h2><button ref={closeHistory} onClick={() => setIsSidebarOpen(false)} className="ml-auto rounded-full p-2" aria-label="Close history"><X size={18}/></button>
+          </h2><button ref={closeHistory} onClick={() => setIsSidebarOpen(false)} className="ml-auto grid size-11 place-items-center rounded-full" aria-label="Close history"><X size={18}/></button>
         </div>
 
         {/* Session List (Borderless List with Relative Timestamps & Delete Actions) */}
-        <div className="flex-1 overflow-y-auto pt-14 pb-28 scrollbar-thin bg-cr-canvas">
+        <div className="flex-1 overflow-y-auto pt-16 pb-28 scrollbar-thin bg-cr-canvas">
           <label className="mb-2 block text-xs text-cr-ink-secondary">Filter conversations
             <select value={filterUrgency} onChange={event => setFilterUrgency(event.target.value as typeof filterUrgency)} className="ml-2 rounded-lg border border-cr-sand-deep p-1"><option value="all">All</option><option value="emergency">Emergency</option><option value="matched">Matched</option></select>
           </label>
@@ -1639,8 +1721,22 @@ export function PatientVoiceHome({
                   {/* Divider line inset 16px away from both edges */}
                   <div className="mx-4 border-b border-[#F0ECE4]/60" />
 
-                  <div
+                  <div className={cn("relative flex w-full items-center px-4 hover:bg-cr-sand-light/35", isSelected && "bg-cr-teal/5")}>
+                  <button type="button"
                     onClick={() => {
+                      if (isVoiceActive) {
+                        stopAudioListening();
+                        setIsVoiceActive(false);
+                      }
+                      if (session.id !== sessionId) {
+                        setFeedback("");
+                        setInputMessage("");
+                        setEditingMessageId(null);
+                        setChatMessages([]);
+                        setSessionData(null);
+                        attachments.forEach(item => URL.revokeObjectURL(item.previewUrl));
+                        setAttachments([]);
+                      }
                       setSessionId(session.id);
                       setSessionState("chatting");
                       fetchSessionMessages(session.id);
@@ -1649,10 +1745,8 @@ export function PatientVoiceHome({
                         window.history.pushState(null, "", `?session_id=${session.id}`);
                       }
                     }}
-                    className={cn(
-                      "group relative flex items-start justify-between w-full text-left px-4 py-3.5 hover:bg-cr-sand-light/35 transition cursor-pointer select-none",
-                      isSelected ? "bg-cr-teal/5" : "bg-transparent"
-                    )}
+                    aria-current={isSelected ? "true" : undefined}
+                    className="flex min-h-11 min-w-0 flex-1 items-start rounded-lg py-3 text-left"
                   >
                     {/* Active vertical strip */}
                     {isSelected && (
@@ -1691,6 +1785,7 @@ export function PatientVoiceHome({
                       </div>
                     </div>
 
+                    </button>
                     {/* Ellipsis actions menu */}
                     <div className="relative shrink-0 self-center">
                       <button
@@ -1699,8 +1794,8 @@ export function PatientVoiceHome({
                           e.stopPropagation();
                           setActiveMenuSessionId(activeMenuSessionId === session.id ? null : session.id);
                         }}
-                        className="p-1 text-cr-ink-secondary/40 hover:text-cr-ink rounded hover:bg-cr-sand-deep/40 transition active:scale-90"
-                        title="Actions"
+                        className="grid size-9 place-items-center rounded-lg text-cr-ink-secondary hover:bg-cr-sand-deep/40 hover:text-cr-ink transition active:scale-90"
+                        aria-label="Conversation actions" aria-expanded={activeMenuSessionId === session.id}
                       >
                         <MoreHorizontal className="size-4 shrink-0" />
                       </button>
@@ -1743,8 +1838,14 @@ export function PatientVoiceHome({
             <button
               type="button"
               onClick={() => {
+                messageLoadGeneration.current++;
                 setSessionState("home");
+                setFeedback("");
+                setInputMessage("");
+                setEditingMessageId(null);
+                setSessionData(null);
                 setChatMessages([]);
+                attachments.forEach(item => URL.revokeObjectURL(item.previewUrl));
                 setSessionId(null);
                 setAttachments([]);
                 if (audioRef.current) {

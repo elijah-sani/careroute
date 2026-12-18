@@ -47,7 +47,7 @@ export function AuthShell({
             </h1>
             <p className="text-sm leading-6 text-muted-foreground">{description}</p>
           </div>
-          <div className="mt-6">{children}</div>
+          <div className="cr-auth-fields mt-6">{children}</div>
           {footer ? <div className="mt-6">{footer}</div> : null}
         </Card>
       </div>

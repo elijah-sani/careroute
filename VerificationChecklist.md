@@ -10,3 +10,11 @@ Use synthetic patient and provider accounts for integration checks.
 6. At a verified provider, edit the summary and explicitly approve sharing. Verify expiry, revocation, wrong-facility rejection and one-time redemption with separate accounts.
 7. Record a visit and a medication. Confirm the patient sees its history, treatment, timeline and notification entries. Check another patient cannot open its record or sign its media.
 8. Test keyboard navigation, small screens, microphone denial, realistic recording formats and actual email delivery on the deployment.
+
+## Responsive regression checks
+
+- At 320 CSS px, 390 px, phone landscape, tablet and desktop, verify that the main navigation and Speak/Type do not overlap or require horizontal scrolling.
+- Open My care and conversation history with the keyboard. Tab stays within the open panel, Escape closes it, and focus returns to the opener. Closed panels must not receive focus.
+- In chat, add three small synthetic images and enter a multiline draft. Open the keyboard on a phone: the composer and send control should stay visible, and the last message should scroll above them. Check a long unbroken string and a failed send that keeps the original draft.
+- Test microphone denial and cancel from an existing conversation. Record and send another voice note without leaving the conversation. On iOS Safari verify MP4/M4A upload and on Android Chrome verify WebM upload.
+- On a narrow viewport, check the patient summary/consent, provider code entry and visit form, and the returned note in the patient's visit history. Repeat with separate synthetic accounts against an isolated hosted project before calling the live integration verified.

@@ -22,7 +22,7 @@ export function PageHeader({
         className,
       )}
     >
-      <div className="space-y-2">
+      <div className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
         {eyebrow ? (
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary-strong">
             {eyebrow}

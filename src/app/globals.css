@@ -324,3 +324,54 @@ a {
 @media (prefers-reduced-motion: reduce) {
   *,*::before,*::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; scroll-behavior:auto !important; }
 }
+
+/* Keep the original home composition while allowing small and short viewports to reflow. */
+.cr-home-shell {
+  height: var(--cr-keyboard-height, 100dvh);
+  margin-top: var(--cr-keyboard-offset, 0px);
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+.cr-home-nav {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  column-gap: .25rem;
+}
+.cr-welcome {
+  justify-content: safe center;
+  overflow-y: auto;
+  padding-block: .75rem max(5.5rem, calc(4.5rem + env(safe-area-inset-bottom)));
+}
+.cr-welcome-wave { margin-top: 1.5rem; }
+.cr-care-trigger { bottom: max(1.25rem, env(safe-area-inset-bottom)); }
+.cr-care-sheet {
+  max-height: min(85dvh, 40rem);
+  padding-bottom: max(.75rem, env(safe-area-inset-bottom));
+}
+.cr-welcome-recording { overflow: hidden; }
+.cr-recording-visual { padding-bottom: clamp(3.5rem, 16dvh, 7rem); }
+.cr-recording-orb { width: clamp(6rem, 36dvh, 17.5rem); aspect-ratio: 1; }
+.cr-recording-actions {
+  position: absolute;
+  inset-inline: 0;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+}
+.cr-composer { padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
+.care-form { min-width: 0; overflow-wrap: anywhere; }
+.care-form :is(input, textarea, select) { min-width: 0; }
+.care-panel { min-width: 0; overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .care-form :is(input:not([type=checkbox]):not([type=hidden]),textarea,select),
+  .cr-auth-fields :is(input,textarea,select) { font-size: max(16px, 1em); }
+}
+@media (max-height: 575px) {
+  .cr-welcome-wave { margin-top: 0; }
+  .cr-welcome { padding-top: .25rem; }
+}
+@media (max-height: 460px) {
+  .cr-welcome { padding-bottom: 3.75rem; }
+  .cr-care-trigger { bottom: max(.25rem, env(safe-area-inset-bottom)); }
+  .cr-recording-visual { padding-bottom: 3rem; }
+}
+body {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}

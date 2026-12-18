@@ -13,7 +13,7 @@ export function PatientPage({
   className?: string;
 }) {
   return (
-    <main className={cn("cr-page px-4 py-5 sm:px-6", className)}>{children}</main>
+    <main className={cn("cr-page px-4 py-5 [overflow-wrap:anywhere] sm:px-6", className)}>{children}</main>
   );
 }
 
@@ -29,21 +29,21 @@ export function PatientTopBar({
   trailing?: ReactNode;
 }) {
   return (
-    <header className="mx-auto flex w-full max-w-5xl items-start justify-between gap-3 py-2">
-      <div className="flex items-start gap-3">
+    <header className="mx-auto flex w-full max-w-5xl flex-wrap items-start justify-between gap-3 py-2 sm:flex-nowrap">
+      <div className="flex min-w-0 items-start gap-3">
         {backHref ? (
           <Link
             href={backHref}
-            className="mt-1 inline-flex size-10 items-center justify-center rounded-full border border-cr-sand-deep bg-white text-cr-ink"
+            className="mt-1 inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-cr-sand-deep bg-white text-cr-ink"
             aria-label="Go back"
           >
             <ChevronLeft className="size-4" />
           </Link>
         ) : null}
-        <div className="space-y-1">
-          <p className="font-cr-display text-[26px] font-medium tracking-[-0.02em] text-cr-ink">
+        <div className="min-w-0 space-y-1">
+          <h1 className="font-cr-display text-[26px] font-medium tracking-[-0.02em] text-cr-ink">
             {title}
-          </p>
+          </h1>
           {subtitle ? (
             <p className="max-w-2xl text-sm text-cr-ink-secondary">{subtitle}</p>
           ) : null}

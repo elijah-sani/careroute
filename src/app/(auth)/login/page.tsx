@@ -69,7 +69,8 @@ export default function LoginPage() {
       return;
     }
 
-    router.replace(profile.profile_complete ? "/dashboard" : "/onboarding/profile");
+    const wantsChat = new URLSearchParams(window.location.search).get("mode") === "chat";
+    router.replace(profile.profile_complete ? (wantsChat ? "/?mode=chat" : "/dashboard") : "/onboarding/profile");
     router.refresh();
   }
 
