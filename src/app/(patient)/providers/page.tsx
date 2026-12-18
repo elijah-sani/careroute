@@ -1,21 +1,21 @@
 import { redirect } from "next/navigation";
 
-import { PatientPage, PatientTopBar } from "@/components/patient/PatientPrimitives";
 import {
   PatientProvidersView,
   type ProviderResultItem,
 } from "@/components/patient/PatientProvidersView";
+import { asDirectoryArea, directoryAreaLabel, matchProvider } from "@/lib/provider-directory";
 import { createClient } from "@/lib/supabase/server";
 
 interface ProvidersPageProps {
   searchParams: Promise<{
     session_id?: string;
-    emergency?: string; urgency?: string;
+    emergency?: string; urgency?: string; kind?: string; area?: string;
   }>;
 }
 
 export default async function ProvidersPage({ searchParams }: ProvidersPageProps) {
-  const { session_id, emergency, urgency } = await searchParams;
+  const { session_id, emergency, urgency, kind, area } = await searchParams;
   const supabase = await createClient();
   const {
     data: { user },
@@ -26,6 +26,16 @@ export default async function ProvidersPage({ searchParams }: ProvidersPageProps
   }
 
   const emergencyMode = emergency === "1" || urgency === "emergency";
+  const hospitalOnly = !emergencyMode && kind === "hospital";
+  const directoryArea = hospitalOnly ? asDirectoryArea(area) : undefined;
+
+  let providerQuery = supabase
+    .from("providers")
+    .select("id, name, category, address, services, phone, whatsapp, is_open, latitude, longitude")
+    .eq("is_verified", true)
+    .order("is_open", { ascending: false });
+  if (emergencyMode) providerQuery = providerQuery.contains("services", ["emergency_care"]);
+  else if (hospitalOnly) providerQuery = providerQuery.eq("category", "hospital");
 
   const [sessionResult, providersResult] = await Promise.all([
     session_id
@@ -36,18 +46,15 @@ export default async function ProvidersPage({ searchParams }: ProvidersPageProps
           .eq("user_id", user.id)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
-    supabase
-      .from("providers")
-      .select("id, name, category, address, services, phone, whatsapp, is_open, latitude, longitude")
-      .eq("is_verified", true)
-      .order("is_open", { ascending: false }),
+    providerQuery,
   ]);
 
   const providers: ProviderResultItem[] =
     providersResult.data
-      ?.filter((provider) =>
-        emergencyMode ? provider.services.includes("emergency_care") : !sessionResult.data?.suggested_service_tags.length || sessionResult.data.suggested_service_tags.some(tag => provider.services.includes(tag)),
-      )
+      ?.filter(provider => matchProvider(provider, {
+        emergency: emergencyMode, hospitalOnly, area: directoryArea,
+        services: sessionResult.data?.suggested_service_tags ?? [],
+      }))
       .map((provider) => ({
         id: provider.id,
         name: provider.name,
@@ -62,26 +69,14 @@ export default async function ProvidersPage({ searchParams }: ProvidersPageProps
       })) ?? [];
 
   return (
-    <PatientPage>
-      <div className="mx-auto w-full max-w-5xl space-y-5">
-        <PatientTopBar
-          title={emergencyMode ? "Emergency care" : "Provider results"}
-          subtitle={
-            emergencyMode
-              ? "Bypass regular matching and move straight to emergency-capable care."
-              : "Review care locations after your intake summary is complete."
-          }
-          backHref="/?mode=chat"
-        />
-        <PatientProvidersView
-          sessionId={session_id}
-          emergency={emergencyMode}
-          summary={sessionResult.data?.complaint_summary}
-          urgency={sessionResult.data?.urgency_level}
-          serviceTags={sessionResult.data?.suggested_service_tags ?? []}
-          providers={providers}
-        />
-      </div>
-    </PatientPage>
+    <PatientProvidersView
+      sessionId={session_id}
+      emergency={emergencyMode}
+      serviceTags={hospitalOnly ? [] : sessionResult.data?.suggested_service_tags ?? []}
+      hospitalOnly={hospitalOnly}
+      area={directoryArea ? directoryAreaLabel(directoryArea) : undefined}
+      directoryError={!!providersResult.error}
+      providers={providers}
+    />
   );
 }

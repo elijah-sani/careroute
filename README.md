@@ -30,3 +30,9 @@ Groq hosts the text, safety screen, vision, public reference search and transcri
 ## Verification
 
 Run `corepack pnpm typecheck`, `corepack pnpm lint`, `corepack pnpm test` and `corepack pnpm build`. The database regression test uses an isolated PostgreSQL engine with synthetic roles, grants and data. See [VerificationChecklist.md](./VerificationChecklist.md) for integration checks.
+
+## Protected hosted preview
+
+Deploy this branch as a protected [Vercel preview](https://vercel.com/docs/deployments/environments), using Node.js 24 and an isolated Supabase project. Configure the same Supabase and Groq settings listed above as **Preview** variables and redeploy after changing them. Keep the Supabase service-role and Groq keys server-side. Add the test deployment's allowed URL to [Supabase Auth redirect settings](https://supabase.com/docs/guides/auth/redirect-urls).
+
+Apply the database scripts before testing authenticated routes. Use synthetic accounts only; the seed file contains fictional providers and must not be applied to production. Keep preview uploads below 4 MB including room for form encoding because [Vercel Functions impose a 4.5 MB request limit](https://vercel.com/docs/functions/limitations). Do not accept real patient data on the preview.

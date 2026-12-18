@@ -9,6 +9,7 @@ import {
 import { safetyCheckResponseSchema } from "./schemas";
 import { EMERGENCY_KEYWORDS } from "@/constants/emergency-keywords";
 import { createClient } from "@/lib/supabase/server";
+import { hospitalSearch, directoryAreaLabel } from "@/lib/provider-directory";
 import { SERVICE_TAGS } from "@/constants/service-tags";
 
 type History = { role: "user" | "assistant"; content: string }[];
@@ -50,6 +51,15 @@ export async function respond(
       content:
         "Please seek immediate help from local emergency services or your nearest emergency department. If you can, ask someone nearby to stay with you.",
     };
+
+  const hospital = hospitalSearch(message);
+  if (hospital && photos.length === 0) {
+    const place = hospital.area ? ` in ${directoryAreaLabel(hospital.area)}` : "";
+    return {
+      directory: true,
+      content: `Open the hospital directory${place} to see listings. You can search by area or use your location to sort CareRoute providers by distance.`,
+    };
+  }
 
   const parts = await Promise.all(
     photos.map(async (photo) => ({

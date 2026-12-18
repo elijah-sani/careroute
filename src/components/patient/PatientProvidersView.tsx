@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ChevronLeft, Phone, ShieldAlert, Search } from "lucide-react";
 import dynamic from "next/dynamic";
 
+import { matchesDirectoryText, publicJosHospitals } from "@/lib/provider-directory";
 import { cn } from "@/lib/utils";
 
 // Dynamically import Leaflet Map to prevent SSR "window is not defined" error
@@ -80,13 +81,17 @@ export function PatientProvidersView({
   emergency,
 
   serviceTags,
+  hospitalOnly = false,
+  area,
+  directoryError = false,
   providers,
 }: {
   sessionId?: string;
   emergency: boolean;
-  summary?: string | null;
-  urgency?: string | null;
   serviceTags: string[];
+  hospitalOnly?: boolean;
+  area?: string;
+  directoryError?: boolean;
   providers: ProviderResultItem[];
 }) {
   const router = useRouter();
@@ -94,6 +99,7 @@ export function PatientProvidersView({
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [showJosListings, setShowJosListings] = useState(false);
 
   const [locationStatus, setLocationStatus] = useState("");
   // Dynamic user location capture
@@ -109,8 +115,9 @@ export function PatientProvidersView({
           });
         },
         () => {
-          setLocationStatus("Location unavailable. Search by name or service.");
-        }
+          setLocationStatus("Location unavailable. Search by name, service or area.");
+        },
+        { timeout: 10000 }
       );
     } else setLocationStatus("Location is unavailable on this device.");
   }
@@ -141,15 +148,17 @@ export function PatientProvidersView({
 
   // Filtering results by search query (name, category, services)
   const filteredProviders = useMemo(() => {
-    if (!searchQuery.trim()) return sortedProviders;
-    const q = searchQuery.toLowerCase().trim();
-    return sortedProviders.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q) ||
-        p.services.some((s) => s.toLowerCase().includes(q))
+    return sortedProviders.filter(p =>
+      matchesDirectoryText(searchQuery, [p.name, p.category, p.address, ...p.services]),
     );
   }, [sortedProviders, searchQuery]);
+
+  const publicHospitals = hospitalOnly && (area === "Jos" || !area && (showJosListings || searchQuery.trim()))
+    ? publicJosHospitals.filter(p => matchesDirectoryText(searchQuery, [p.name, p.aliases, p.address, "hospital"]))
+    : [];
+  const mapsHref = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    emergency ? "emergency department near me" : area ? `hospitals in ${area}, Nigeria` : "hospitals near me",
+  )}`;
 
   // Click on pin scrolls to card
   const handleSelectProvider = (id: string) => {
@@ -186,11 +195,13 @@ export function PatientProvidersView({
       const displayTags = serviceTags.map((t) => t.replace(/_/g, " ")).join(", ");
       return `${count} ${singularPlural} · ${displayTags}`;
     }
+    if (hospitalOnly) return `${count} CareRoute ${count === 1 ? "hospital" : "hospitals"}${area ? ` in ${area}` : ""}`;
     return `${count} ${singularPlural} in the directory`;
-  }, [filteredProviders, serviceTags]);
+  }, [filteredProviders, serviceTags, hospitalOnly, area]);
 
   return (
-    <div className="fixed inset-0 h-[100dvh] w-screen overflow-hidden z-10 bg-cr-canvas">
+    <main className="fixed inset-0 h-[100dvh] w-screen overflow-hidden z-10 bg-cr-canvas">
+      <h1 className="sr-only">{emergency ? "Emergency care directory" : hospitalOnly ? "Hospital directory" : "Provider directory"}</h1>
       {/* Real Map layer */}
       <div className="absolute inset-0 h-full w-full z-0">
         <PatientProvidersMap
@@ -203,8 +214,18 @@ export function PatientProvidersView({
         />
       </div>
 
-      <div className="absolute right-4 top-4 z-30 rounded-2xl bg-white p-2 shadow"><button type="button" className="rounded-full px-3 py-1 text-sm" onClick={requestLocation}>Use my location</button>
-        {locationStatus && <p role="status" className="max-w-48 px-2 text-xs">{locationStatus}</p>}</div>
+      <div className="absolute right-4 top-4 z-30 max-w-[70%] space-y-2">
+        <div className="rounded-2xl bg-white p-1 text-right shadow">
+          <button type="button" className="min-h-10 rounded-full px-3 text-sm" onClick={requestLocation}>Use my location</button>
+          {locationStatus && <p role="status" className="max-w-48 px-2 text-xs">{locationStatus}</p>}
+        </div>
+        {emergency && (
+          <div className="flex items-center gap-2 rounded-full border border-cr-coral bg-[#fff8f6] px-3 py-2 text-xs font-semibold text-cr-coral shadow-sm">
+            <ShieldAlert className="size-4 shrink-0" />
+            <span>Emergency care</span>
+          </div>
+        )}
+      </div>
       {/* Floating round back button */}
       <Link
         href={sessionId ? `/?session_id=${sessionId}` : "/"}
@@ -213,14 +234,6 @@ export function PatientProvidersView({
       >
         <ChevronLeft className="size-5" />
       </Link>
-
-      {/* Emergency urgency alert badge if active */}
-      {emergency && (
-        <div className="absolute right-4 top-4 z-30 flex items-center gap-2 rounded-full border border-cr-coral bg-[#fff8f6] px-4 py-2 text-xs font-semibold text-cr-coral shadow-sm">
-          <ShieldAlert className="size-4 animate-pulse shrink-0" />
-          <span>Emergency Mode Active</span>
-        </div>
-      )}
 
       {/* Pull-up draggable bottom sheet */}
       <div
@@ -248,15 +261,22 @@ export function PatientProvidersView({
           </p>
         </div>
 
+        {!emergency && !hospitalOnly && (
+          <Link href={{ pathname: "/providers", query: { session_id: sessionId, kind: "hospital" } }} className="mb-2 inline-flex min-h-9 w-fit items-center self-center rounded-full border border-cr-teal px-3 text-sm font-semibold text-cr-teal">
+            Show hospitals only
+          </Link>
+        )}
+
         {/* Sticky Search bar on top of sheet */}
         <div className="mb-4 relative shrink-0">
           <input
             type="text"
-            placeholder="Search provider name, category or service..."
+            aria-label="Search providers by name, service or area"
+            placeholder="Search by name, service or area"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onFocus={() => setIsExpanded(true)}
-            className="w-full h-11 pl-10 pr-4 rounded-full border border-cr-sand-deep bg-white text-sm text-cr-ink placeholder-cr-ink-muted focus:outline-none focus:ring-2 focus:ring-cr-teal/30 focus:border-cr-teal transition"
+            className="w-full h-11 pl-10 pr-4 rounded-full border border-cr-sand-deep bg-white text-base text-cr-ink placeholder-cr-ink-muted focus:outline-none sm:text-sm focus:ring-2 focus:ring-cr-teal/30 focus:border-cr-teal transition"
           />
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-cr-ink-muted" />
         </div>
@@ -352,16 +372,36 @@ export function PatientProvidersView({
             );
           })}
 
-          {filteredProviders.length === 0 && (
+          {directoryError && <p role="alert" className="rounded-xl bg-white p-4 text-sm">The CareRoute directory couldn’t load. Try again in a moment.</p>}
+          {publicHospitals.length > 0 && (
+            <section aria-label="Public hospital listings in Jos" className="space-y-2">
+              <h2 className="px-1 text-sm font-semibold text-cr-ink">Public hospital listings in Jos</h2>
+              <p className="px-1 text-xs text-cr-ink-secondary">From hospital websites. Not CareRoute partners; current availability is not confirmed.</p>
+              {publicHospitals.map(hospital => (
+                <article key={hospital.name} className="space-y-1 rounded-2xl border border-cr-sand-deep bg-white p-3">
+                  <h3 className="font-cr-display text-base">{hospital.name}</h3>
+                  <p className="text-sm text-cr-ink-secondary">{hospital.address}</p>
+                  <a href={hospital.source} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center text-sm font-semibold text-cr-teal underline">Hospital website</a>
+                </article>
+              ))}
+            </section>
+          )}
+          {!directoryError && filteredProviders.length === 0 && publicHospitals.length === 0 && (
             <div className="text-center py-12 px-4 rounded-[16px] bg-white border-[0.5px] border-[#E9DCC9]">
-              <p className="text-sm font-medium text-cr-ink">No matching providers found</p>
-              <p className="mt-1 text-xs text-cr-ink-secondary">
-                Try searching for another name, category, or health service tag.
-              </p>
+              <p className="text-sm font-medium text-cr-ink">{emergency ? "No emergency provider listed" : hospitalOnly ? "No matching hospitals in this directory" : "No matching providers found"}</p>
+              {!emergency && <p className="mt-1 text-sm text-cr-ink-secondary">Try another name or area.</p>}
             </div>
+          )}
+          {hospitalOnly && !area && !showJosListings && !searchQuery.trim() && (
+            <button type="button" className="min-h-10 rounded-xl bg-white px-3 text-sm underline" onClick={() => setShowJosListings(true)}>Browse public listings in Jos</button>
+          )}
+          {(hospitalOnly || emergency) && (
+            <a href={mapsHref} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-xl bg-white px-3 text-sm font-semibold text-cr-teal underline">
+              {emergency ? "Look up emergency departments on Maps" : "Search hospitals on Maps"}
+            </a>
           )}
         </div>
       </div>
-    </div>
+    </main>
   );
 }

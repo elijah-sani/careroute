@@ -24,3 +24,10 @@ Use synthetic patient and provider accounts for integration checks.
 - Send from a new and existing conversation. The outgoing message should be visible while the reply is pending. Once the API confirms the turn, display both messages without waiting for history to reload.
 - Simulate a failed message-history request after a successful turn. The confirmed reply (including any urgent notice or actions) must stay visible, and reloading saved messages must not resend the turn or duplicate it. Repeat for a voice note.
 - Simulate a server error with no JSON body. The message and attachments must remain available to retry. Confirm that a correction cannot overwrite an unsent draft.
+
+## Hospital search scenarios
+
+- Ask for a dental clinic, then for hospitals in Jos in the same chat. The new hospital request must not inherit the dental filter. Verify the hospital link still works after reopening the chat.
+- Ask for hospitals in another city. Never substitute Jos listings or claim the directory is comprehensive. Verify the empty state and the separate Maps link.
+- Trigger the emergency flow with a synthetic message. The CareRoute directory should show only facilities tagged for emergency care. Normal public listings must not appear in this view or imply live capacity.
+- Verify location denial leaves search usable. Public Jos listings must link to the hospitals' own websites and stay separate from CareRoute handoff partners.

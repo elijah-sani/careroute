@@ -37,6 +37,7 @@ import {
 import type { SessionSummary } from "./ChatHistoryList";
 import { calculateActivePath } from "@/lib/ai/branching";
 import { mediaForMessage } from "@/lib/conversation-media";
+import { hospitalSearch } from "@/lib/provider-directory";
 import { cn } from "@/lib/utils";
 import { fetchWithBackoff } from "@/lib/api-client";
 import { createClient } from "@/lib/supabase/client";
@@ -74,6 +75,7 @@ interface ChatMessage {
   photoUrls?: string[];
   links?: {title: string; url: string}[];
   directory?: boolean;
+  hospital?: ReturnType<typeof hospitalSearch>;
   reminder?: boolean;
   safetyWarning?: boolean;
   safetyMessage?: string;
@@ -102,12 +104,13 @@ function confirmedReply(result: {
   message_id: string; session_id: string; content: string;
   category?: ChatMessage["safetyCategory"]; directory?: boolean;
   reminder?: boolean; links?: unknown;
-}): ChatMessage {
+}, patientMessage = ""): ChatMessage {
   return {
     id: result.message_id, role: "assistant", type: "text", sessionId: result.session_id,
     content: result.content, safetyCategory: result.category ?? null,
     safetyWarning: result.category === "medical_emergency" || result.category === "mental_health_crisis",
     directory: result.directory === true, reminder: result.reminder === true,
+    hospital: result.directory ? hospitalSearch(patientMessage) : undefined,
     links: publicReferences(result.links),
   };
 }
@@ -539,12 +542,15 @@ export function PatientVoiceHome({
 
     const path = calculateActivePath(dbMessages, targetLeafId);
     const visible = dbMessages.filter(row => path.has(row.id) && row.role !== "tool" && (row.content || row.safety_warning));
+    const byId = new Map(visible.map(row => [row.id, row]));
     const mapped = await Promise.all(visible.map(async (row): Promise<ChatMessage> => {
       const media = await mediaForMessage(supabase, row);
       const actions = row.actions && typeof row.actions === "object" && !Array.isArray(row.actions) ? row.actions : {};
       const links = publicReferences(actions.links);
+      const patientMessage = row.parent_message_id ? byId.get(row.parent_message_id)?.content : undefined;
       return { id: row.id, role: row.role === "user" ? "user" : "assistant", type: row.audio_url ? "voice" : "text", content: row.content,
         sessionId: sid, audioSignedUrl: media.audio, photoUrls: media.photos, links, directory: actions.directory === true,
+        hospital: actions.directory === true && patientMessage ? hospitalSearch(patientMessage) : undefined,
         reminder: actions.reminder === true, duration: row.duration ?? undefined, volumePoints: row.volume_points ?? undefined,
         safetyWarning: row.safety_warning, safetyCategory: row.safety_category, patientSafetyMessage: row.patient_safety_message, flagged: row.flagged };
     }));
@@ -639,7 +645,7 @@ export function PatientVoiceHome({
         id: `sent-${replyId}`, role: "user", type: "text",
         content: text || (files.length === 1 ? "Photo attached" : `${files.length} photos attached`),
         temporary: true,
-      }, confirmedReply(result)]);
+      }, confirmedReply(result, text)]);
       setInputMessage("");
       setAttachments([]);
       files.forEach(item => URL.revokeObjectURL(item.previewUrl));
@@ -701,7 +707,7 @@ export function PatientVoiceHome({
         ...previous.map(message => message.id === voiceMessageId
           ? { ...message, content: payload.transcript || "Recording sent." }
           : message),
-        confirmedReply(payload),
+        confirmedReply(payload, payload.transcript),
       ]);
       void fetchSessionMessages(payload.session_id, payload.message_id);
       setUnsentVoice(null);
@@ -1381,7 +1387,17 @@ export function PatientVoiceHome({
                         {message.photoUrls?.map((url, index) => <Image unoptimized width={240} height={180} key={url} alt={`Attached photo ${index + 1}`} src={url} className="my-2 h-auto max-h-48 max-w-full rounded-xl object-contain"/>)}
                         {message.links?.map(link => <a key={link.url} className="underline" href={link.url} target="_blank" rel="noreferrer">{link.title}</a>)}
                         {message.reminder && <Link href="/treatments" className="underline">Review reminder</Link>}
-                        {message.directory && !message.safetyWarning && <Link href={`/providers?session_id=${message.sessionId}`} className="underline">Find a provider</Link>}
+                        {message.directory && !message.safetyWarning && message.sessionId && (
+                          <Link href={{
+                            pathname: "/providers",
+                            query: {
+                              session_id: message.sessionId,
+                              ...(message.hospital ? { kind: "hospital", area: message.hospital.area } : {}),
+                            },
+                          }} className="inline-flex min-h-10 w-fit items-center rounded-full border border-cr-teal px-3 font-semibold text-cr-teal">
+                            {message.hospital ? "Find hospitals" : "Find a provider"}
+                          </Link>
+                        )}
                         {/* Provider routing CTA */}
                         {message.role === "assistant" && message.sessionId && (
                           <div className="mt-3 flex flex-col gap-2">
