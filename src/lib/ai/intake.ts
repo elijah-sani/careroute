@@ -40,7 +40,7 @@ export async function respond(
       ? "mental_health_crisis"
       : "medical_emergency"
     : safetyCheckResponseSchema.parse(
-        JSON.parse(await groqText(SAFETY_CLASSIFIER_PROMPT, context)),
+        JSON.parse(await groqText(SAFETY_CLASSIFIER_PROMPT, context, { json: true, signal })),
       ).category;
   if (category !== "none")
     return {
@@ -151,6 +151,7 @@ export async function respond(
         content: await groqText(
           "Explain only the supplied prescription wording in plain language. Never guess missing text or suggest a new dose or treatment. Direct ambiguity to the dispensing pharmacist.",
           context,
+          { signal },
         ),
       };
     case "suggest_home_remedy":

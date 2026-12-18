@@ -104,7 +104,9 @@ export async function intake(request: Request, voice = false) {
     if (!message || message.length > (voice ? 4000 : 500))
       return fail("Enter a shorter message or record again.", 400);
     const result = await respond(history, message, photos, request.signal);
+    request.signal.throwIfAborted();
     async function save(file: File, bucket: string) {
+      request.signal.throwIfAborted();
       const path = `${sessionId}/${crypto.randomUUID()}`;
       const { error } = await admin.storage
         .from(bucket)
@@ -118,6 +120,7 @@ export async function intake(request: Request, voice = false) {
       photoPaths.push(await save(file, "symptom-images"));
     const audioPath =
       audio instanceof File ? await save(audio, "voice-notes") : null;
+    request.signal.throwIfAborted();
     const { data: messageId, error: writeError } = await admin.rpc(
       "save_intake_turn",
       {
@@ -145,6 +148,11 @@ export async function intake(request: Request, voice = false) {
       session_id: sessionId,
       message_id: messageId,
       content: result.content,
+      category: result.category,
+      directory: result.directory,
+      reminder: !!result.reminder,
+      ...(voice ? { transcript: message } : {}),
+      links: result.links,
     });
   } catch {
     return fail(

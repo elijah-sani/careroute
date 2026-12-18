@@ -18,3 +18,9 @@ Use synthetic patient and provider accounts for integration checks.
 - In chat, add three small synthetic images and enter a multiline draft. Open the keyboard on a phone: the composer and send control should stay visible, and the last message should scroll above them. Check a long unbroken string and a failed send that keeps the original draft.
 - Test microphone denial and cancel from an existing conversation. Record and send another voice note without leaving the conversation. On iOS Safari verify MP4/M4A upload and on Android Chrome verify WebM upload.
 - On a narrow viewport, check the patient summary/consent, provider code entry and visit form, and the returned note in the patient's visit history. Repeat with separate synthetic accounts against an isolated hosted project before calling the live integration verified.
+
+## Chat delivery regressions
+
+- Send from a new and existing conversation. The outgoing message should be visible while the reply is pending. Once the API confirms the turn, display both messages without waiting for history to reload.
+- Simulate a failed message-history request after a successful turn. The confirmed reply (including any urgent notice or actions) must stay visible, and reloading saved messages must not resend the turn or duplicate it. Repeat for a voice note.
+- Simulate a server error with no JSON body. The message and attachments must remain available to retry. Confirm that a correction cannot overwrite an unsent draft.

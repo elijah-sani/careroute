@@ -80,6 +80,7 @@ interface ChatMessage {
   safetyCategory?: "none" | "medical_emergency" | "mental_health_crisis" | null;
   patientSafetyMessage?: string | null;
   flagged?: boolean;
+  temporary?: boolean;
 }
 
 interface PendingAttachment {
@@ -87,6 +88,28 @@ interface PendingAttachment {
   previewUrl: string;
   storagePath?: string;      // filled after upload completes
   uploading?: boolean;
+}
+
+function publicReferences(value: unknown): { title: string; url: string }[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(item => {
+    if (!item || typeof item !== "object" || typeof item.url !== "string" || typeof item.title !== "string") return [];
+    return /^https:\/\/(medlineplus\.gov|www\.nhs\.uk|www\.who\.int)\//.test(item.url) ? [{url:item.url,title:item.title}] : [];
+  });
+}
+
+function confirmedReply(result: {
+  message_id: string; session_id: string; content: string;
+  category?: ChatMessage["safetyCategory"]; directory?: boolean;
+  reminder?: boolean; links?: unknown;
+}): ChatMessage {
+  return {
+    id: result.message_id, role: "assistant", type: "text", sessionId: result.session_id,
+    content: result.content, safetyCategory: result.category ?? null,
+    safetyWarning: result.category === "medical_emergency" || result.category === "mental_health_crisis",
+    directory: result.directory === true, reminder: result.reminder === true,
+    links: publicReferences(result.links),
+  };
 }
 
 function trapDialogTab(event: KeyboardEvent, dialog: HTMLElement | null) {
@@ -205,6 +228,9 @@ export function PatientVoiceHome({
   const [sessionState, setSessionState] = useState<"home" | "transcribing" | "chatting">(initialSession || startChat ? "chatting" : "home");
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [feedback, setFeedback] = useState("");
+  const [pendingText, setPendingText] = useState<string | null>(null);
+  const [historyUnavailable, setHistoryUnavailable] = useState(false);
+  const [retrySend, setRetrySend] = useState(false);
   const [unsentVoice, setUnsentVoice] = useState<{blob: Blob; id: string; duration: string; session: string | null} | null>(null);
   const [inputMessage, setInputMessage] = useState("");
   const [isAiLoading, setIsAiLoading] = useState(false);
@@ -225,7 +251,7 @@ export function PatientVoiceHome({
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
 
   const [showScrollBottom, setShowScrollBottom] = useState(false);
-  const statusText = "Processing your message…";
+  const statusText = pendingText !== null ? "Waiting for a reply…" : "Transcribing your recording…";
   const chatContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Sidebar state
@@ -486,31 +512,37 @@ export function PatientVoiceHome({
   const fetchSessionMessages = useCallback(async (sid: string, targetLeafId?: string) => {
     const generation = ++messageLoadGeneration.current;
     const supabase = createClient();
+    const timeout = AbortSignal.timeout(12000);
 
     // Fetch session details to check triage status and title
     const { data: sessionRow } = await supabase
       .from("chat_sessions")
       .select("title, status, urgency_level, suggested_service_tags, provider_id")
       .eq("id", sid)
+      .abortSignal(timeout)
       .maybeSingle();
 
     const { data: dbMessages, error } = await supabase
       .from("chat_messages")
       .select("*")
       .eq("session_id", sid)
-      .order("created_at", { ascending: true });
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .abortSignal(timeout);
 
-    if (error || !dbMessages || dbMessages.length === 0) return;
+    if (generation !== messageLoadGeneration.current) return;
+    if (error || !dbMessages || (targetLeafId && !dbMessages.some(row => row.id === targetLeafId))) {
+      setHistoryUnavailable(true);
+      return;
+    }
+    setHistoryUnavailable(false);
 
     const path = calculateActivePath(dbMessages, targetLeafId);
     const visible = dbMessages.filter(row => path.has(row.id) && row.role !== "tool" && (row.content || row.safety_warning));
     const mapped = await Promise.all(visible.map(async (row): Promise<ChatMessage> => {
       const media = await mediaForMessage(supabase, row);
       const actions = row.actions && typeof row.actions === "object" && !Array.isArray(row.actions) ? row.actions : {};
-      const links = Array.isArray(actions.links) ? actions.links.flatMap(item => {
-        if (!item || typeof item !== "object" || Array.isArray(item) || typeof item.url !== "string" || typeof item.title !== "string") return [];
-        return /^https:\/\/(medlineplus\.gov|www\.nhs\.uk|www\.who\.int)\//.test(item.url) ? [{url:item.url,title:item.title}] : [];
-      }) : [];
+      const links = publicReferences(actions.links);
       return { id: row.id, role: row.role === "user" ? "user" : "assistant", type: row.audio_url ? "voice" : "text", content: row.content,
         sessionId: sid, audioSignedUrl: media.audio, photoUrls: media.photos, links, directory: actions.directory === true,
         reminder: actions.reminder === true, duration: row.duration ?? undefined, volumePoints: row.volume_points ?? undefined,
@@ -576,12 +608,14 @@ export function PatientVoiceHome({
   // ── Send Text Message ─────────────────────────────────────────────────────
 
   const sendMessage = async (text: string, files: PendingAttachment[]) => {
-    if (isAiLoading) return;
-    if (!isAuthenticated) { router.push("/login"); return; }
+    if (abortControllerRef.current || sessionState === "transcribing" || (!text && !files.length)) return;
+    if (!isAuthenticated) { router.push("/login?mode=chat"); return; }
     const controller = new AbortController();
     abortControllerRef.current = controller;
     setIsAiLoading(true);
     setSessionState("transcribing");
+    setPendingText(text || (files.length === 1 ? "Photo attached" : `${files.length} photos attached`));
+    setRetrySend(false);
     setFeedback("");
     try {
       const form = new FormData();
@@ -589,17 +623,32 @@ export function PatientVoiceHome({
       form.set("message", text);
       files.forEach(item => form.append("photo", item.file));
       const response = await fetch("/api/chat", { method: "POST", body: form, signal: controller.signal });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Message could not be sent.");
-      setSessionId(result.session_id);
-      window.history.replaceState(null, "", `?session_id=${result.session_id}`);
+      const result = await response.json().catch(() => null);
+      if (response.status === 409 && sessionId) {
+        await fetchSessionMessages(sessionId);
+        throw new Error("This conversation changed while you were typing. Review the latest messages and try again.");
+      }
+      if (!response.ok || !result?.session_id || !result?.message_id || typeof result.content !== "string") {
+        throw new Error(result?.error || "Could not send your message. Your draft is still here.");
+      }
+      const sid: string = result.session_id;
+      const replyId: string = result.message_id;
+      setSessionId(sid);
+      window.history.replaceState(null, "", `?session_id=${sid}`);
+      setChatMessages(previous => [...previous, {
+        id: `sent-${replyId}`, role: "user", type: "text",
+        content: text || (files.length === 1 ? "Photo attached" : `${files.length} photos attached`),
+        temporary: true,
+      }, confirmedReply(result)]);
       setInputMessage("");
       setAttachments([]);
       files.forEach(item => URL.revokeObjectURL(item.previewUrl));
-      await fetchSessionMessages(result.session_id, result.message_id);
+      void fetchSessionMessages(sid, replyId);
     } catch (error) {
-      setFeedback(controller.signal.aborted ? "Sending stopped. Your draft is still here." : error instanceof Error ? error.message : "Could not send your message.");
+      setRetrySend(true);
+      setFeedback(controller.signal.aborted ? "Sending stopped. Check the conversation before retrying; your draft is still here." : error instanceof Error ? error.message : "Could not send your message.");
     } finally {
+      setPendingText(null);
       setIsAiLoading(false);
       setSessionState("chatting");
       abortControllerRef.current = null;
@@ -608,6 +657,10 @@ export function PatientVoiceHome({
 
   const handleEditMessage = async (id: string, newText: string) => {
     if (isAiLoading || sessionState === "transcribing") return;
+    if (inputMessage.trim() || attachments.length) {
+      setFeedback("Send or clear your current draft before correcting an earlier message.");
+      return;
+    }
     const previous = chatMessages.find(row => row.id === id);
     if (!previous) return;
     setEditingMessageId(null);
@@ -637,16 +690,20 @@ export function PatientVoiceHome({
         body: formData,
       });
 
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || "Recording could not be sent.");
-
-      if (payload.session_id) {
-        setSessionId(payload.session_id);
-        if (typeof window !== "undefined") {
-          window.history.pushState(null, "", `?session_id=${payload.session_id}`);
-        }
-        await fetchSessionMessages(payload.session_id, payload.message_id);
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.session_id || !payload?.message_id || typeof payload.content !== "string") {
+        throw new Error(payload?.error || "Recording could not be sent.");
       }
+
+      setSessionId(payload.session_id);
+      window.history.replaceState(null, "", `?session_id=${payload.session_id}`);
+      setChatMessages(previous => [
+        ...previous.map(message => message.id === voiceMessageId
+          ? { ...message, content: payload.transcript || "Recording sent." }
+          : message),
+        confirmedReply(payload),
+      ]);
+      void fetchSessionMessages(payload.session_id, payload.message_id);
       setUnsentVoice(null);
       setFeedback("");
     } catch {
@@ -662,6 +719,7 @@ export function PatientVoiceHome({
     const finalDuration = audioDuration || "00:00";
     setIsVoiceActive(false);
     setSessionState("transcribing");
+    setRetrySend(false);
 
     if (!sessionId) window.history.replaceState(null, "", "?mode=chat");
 
@@ -702,6 +760,7 @@ export function PatientVoiceHome({
       return;
     }
     setFeedback("");
+    setRetrySend(false);
     setAttachments(prev => [...prev, ...accepted.map(file => ({ file, previewUrl: URL.createObjectURL(file) }))]);
   };
 
@@ -755,7 +814,7 @@ export function PatientVoiceHome({
       const thread = chatContainerRef.current;
       if (thread) thread.scrollTop = thread.scrollHeight;
     }
-  }, [chatMessages, sessionState, showWelcome]);
+  }, [chatMessages, pendingText, sessionState, showWelcome]);
 
   // Copy and flag handlers
   const handleCopyText = useCallback((text: string, msgId: string) => {
@@ -882,7 +941,7 @@ export function PatientVoiceHome({
       onDragLeave={!showWelcome ? handleDragLeave : undefined}
       onDrop={!showWelcome ? handleDrop : undefined}
     >
-      {feedback && <div role="alert" className="fixed left-1/2 top-16 z-50 w-[min(90%,34rem)] -translate-x-1/2 rounded-2xl border border-cr-sand-deep bg-white p-3 text-sm shadow">{feedback}{unsentVoice && unsentVoice.session === sessionId && <button className="ml-2 underline" onClick={() => { setFeedback(""); setSessionState("transcribing"); void uploadAndProcessAudio(unsentVoice.blob,unsentVoice.id,unsentVoice.duration); }}>Retry recording</button>}</div>}
+      {feedback && showWelcome && <div role="alert" className="fixed left-1/2 top-16 z-50 w-[min(90%,34rem)] -translate-x-1/2 rounded-2xl border border-cr-sand-deep bg-white p-3 text-sm shadow">{feedback}</div>}
       {/* Drag-to-attach overlay */}
       {isDragOver && (
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-cr-teal/10 backdrop-blur-sm">
@@ -958,6 +1017,8 @@ export function PatientVoiceHome({
                   messageLoadGeneration.current++;
                   setSessionState("home");
                   setFeedback("");
+                  setRetrySend(false);
+                  setHistoryUnavailable(false);
                   setInputMessage("");
                   setEditingMessageId(null);
                   setSessionData(null);
@@ -1378,7 +1439,7 @@ export function PatientVoiceHome({
                       )}
 
                       {/* Copy and Edit toolbar for User text messages */}
-                      {message.role === "user" && message.type === "text" && editingMessageId !== message.id && (
+                      {message.role === "user" && message.type === "text" && !message.temporary && editingMessageId !== message.id && (
                         <div
                           className="mt-1 mr-3.5 flex items-center justify-end gap-0 text-cr-ink-muted/80 opacity-75 hover:opacity-100 transition-opacity duration-200"
                           style={{ marginRight: "0px", marginTop: "0px" }}
@@ -1401,6 +1462,11 @@ export function PatientVoiceHome({
                   );
                 })}
 
+                {pendingText !== null && (
+                  <div className="ml-auto w-fit max-w-[92%] rounded-[22px] bg-cr-teal/85 px-3 py-3 text-sm leading-6 text-white [overflow-wrap:anywhere] sm:max-w-[82%] sm:px-4">
+                    <p className="whitespace-pre-wrap">{pendingText}</p>
+                  </div>
+                )}
                 {/* AI thinking status labels */}
                 {sessionState === "transcribing" && (
                   <div className="flex justify-start animate-[crReveal_0.4s_ease-out_both] pl-1">
@@ -1437,6 +1503,23 @@ export function PatientVoiceHome({
                 )}
 
                 <div className="mx-auto max-w-2xl px-3 sm:px-4">
+                {feedback && (
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-1 rounded-xl border border-cr-sand-deep bg-white px-3 py-1 text-sm">
+                    <p role="alert">{feedback}</p>
+                    {retrySend && sessionState === "chatting" && (
+                      <button type="button" className="min-h-9 underline" onClick={() => void sendMessage(inputMessage.trim(), attachments)}>Retry message</button>
+                    )}
+                    {unsentVoice && unsentVoice.session === sessionId && sessionState === "chatting" && (
+                      <button type="button" className="min-h-9 underline" onClick={() => { setFeedback(""); setSessionState("transcribing"); void uploadAndProcessAudio(unsentVoice.blob, unsentVoice.id, unsentVoice.duration); }}>Retry recording</button>
+                    )}
+                  </div>
+                )}
+                {historyUnavailable && sessionId && (
+                  <div className="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-cr-ink-secondary">
+                    <span role="status">Saved history couldn’t load.</span>
+                    <button type="button" className="min-h-8 underline" onClick={() => void fetchSessionMessages(sessionId)}>Reload messages</button>
+                  </div>
+                )}
                 <p className="mb-1 text-center text-xs text-cr-ink-secondary">Groq processes the text, voice and photos you send.</p>
                 {/* Attachment thumbnails */}
                 {attachments.length > 0 && (
@@ -1511,7 +1594,7 @@ export function PatientVoiceHome({
                       rows={1}
                       maxLength={500}
                       placeholder={sessionState === "transcribing" ? "AI is thinking..." : "Message CareRoute..."}
-                      disabled={sessionState === "transcribing"}
+                      readOnly={sessionState === "transcribing"}
                       className="min-w-0 flex-1 min-h-0 border-0 bg-transparent px-1 py-2 text-base sm:text-sm resize-none overflow-y-auto focus:outline-none focus:ring-0 focus:border-0 focus-visible:ring-0 focus-visible:outline-none text-cr-ink max-h-[140px]"
                       style={{ lineHeight: "1.5" }}
                     />
@@ -1730,6 +1813,8 @@ export function PatientVoiceHome({
                       }
                       if (session.id !== sessionId) {
                         setFeedback("");
+                        setRetrySend(false);
+                        setHistoryUnavailable(false);
                         setInputMessage("");
                         setEditingMessageId(null);
                         setChatMessages([]);
@@ -1841,6 +1926,8 @@ export function PatientVoiceHome({
                 messageLoadGeneration.current++;
                 setSessionState("home");
                 setFeedback("");
+                setRetrySend(false);
+                setHistoryUnavailable(false);
                 setInputMessage("");
                 setEditingMessageId(null);
                 setSessionData(null);
