@@ -19,14 +19,22 @@ export function matchesDirectoryArea(address: string, area: DirectoryArea): bool
   return directoryAreas[area].some(name => new RegExp(`\\b${name}\\b`, "i").test(address));
 }
 
-export function hospitalSearch(message: string): { area?: DirectoryArea } | undefined {
+export function directorySearchText(value: unknown): string {
+  return typeof value === "string" ? value.replace(/[^\p{L}\p{M}\p{N} .,'’()-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80) : "";
+}
+
+export function hospitalSearch(message: string): { area?: DirectoryArea; query?: string } | undefined {
   const value = message.trim().toLowerCase().replaceAll("’", "'");
   const hospital = /\b(?:hospital|hospitals|teaching hospital|juth|bhuth)\b/;
   const request = /\b(?:find|show|look(?:ing)? for|search|locate|list|any|where|which|nearest|closest|nearby|directions|recommend|need)\b|\bhospitals?\s+(?:in|near|around)\b/;
   if (!hospital.test(value) || !request.test(value) ||
       /\b(?:don't|do not|not looking for)\s+(?:want|need|find|show|a hospital|hospitals?)\b/.test(value)) return;
   const area = (Object.keys(directoryAreas) as DirectoryArea[]).find(key => matchesDirectoryArea(value, key));
-  return { area };
+  const facility = value.match(/\b(juth|bhuth)\b/)?.[1]?.toUpperCase();
+  const place = !area && value.match(/\bhospitals?\s+(?:in|near|around)\s+([^?!.\n]+)/)?.[1]
+    ?.replace(/\s+(?:please|for me|right now)\s*$/, "");
+  const query = facility || (place && !/^(?:me|here|my location)$/.test(place.trim()) ? directorySearchText(place) : "");
+  return query ? { area, query } : { area };
 }
 
 export function isHospitalCategory(category: string): boolean {

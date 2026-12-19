@@ -4,18 +4,18 @@ import {
   PatientProvidersView,
   type ProviderResultItem,
 } from "@/components/patient/PatientProvidersView";
-import { asDirectoryArea, directoryAreaLabel, matchProvider } from "@/lib/provider-directory";
+import { asDirectoryArea, directoryAreaLabel, directorySearchText, matchProvider } from "@/lib/provider-directory";
 import { createClient } from "@/lib/supabase/server";
 
 interface ProvidersPageProps {
   searchParams: Promise<{
     session_id?: string;
-    emergency?: string; urgency?: string; kind?: string; area?: string;
+    emergency?: string; urgency?: string; kind?: string; area?: string; q?: string;
   }>;
 }
 
 export default async function ProvidersPage({ searchParams }: ProvidersPageProps) {
-  const { session_id, emergency, urgency, kind, area } = await searchParams;
+  const { session_id, emergency, urgency, kind, area, q } = await searchParams;
   const supabase = await createClient();
   const {
     data: { user },
@@ -70,10 +70,12 @@ export default async function ProvidersPage({ searchParams }: ProvidersPageProps
 
   return (
     <PatientProvidersView
+      key={JSON.stringify([session_id, kind, area, q])}
       sessionId={session_id}
       emergency={emergencyMode}
       serviceTags={hospitalOnly ? [] : sessionResult.data?.suggested_service_tags ?? []}
       hospitalOnly={hospitalOnly}
+      initialSearch={hospitalOnly ? directorySearchText(q) : undefined}
       area={directoryArea ? directoryAreaLabel(directoryArea) : undefined}
       directoryError={!!providersResult.error}
       providers={providers}

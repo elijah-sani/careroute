@@ -54,7 +54,7 @@ export async function respond(
 
   const hospital = hospitalSearch(message);
   if (hospital && photos.length === 0) {
-    const place = hospital.area ? ` in ${directoryAreaLabel(hospital.area)}` : "";
+    const place = hospital.area ? ` in ${directoryAreaLabel(hospital.area)}` : hospital.query ? ` for "${hospital.query}"` : "";
     return {
       directory: true,
       content: `Open the hospital directory${place} to see listings. You can search by area or use your location to sort CareRoute providers by distance.`,

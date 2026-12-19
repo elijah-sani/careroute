@@ -10,7 +10,8 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
+  HeartPulse,
+  MessageCircle,
   Copy,
   Flag,
   History,
@@ -61,6 +62,7 @@ interface VoiceHomeProps {
   unreadNotificationCount: number;
   newVisitCount: number;
   profileName?: string | null;
+  latestSessionId?: string;
 }
 
 interface ChatMessage {
@@ -175,6 +177,7 @@ export function PatientVoiceHome({
   unreadNotificationCount,
   newVisitCount,
   profileName,
+  latestSessionId,
 }: VoiceHomeProps) {
   const router = useRouter();
   const [isSheetOpen, setIsSheetOpen] = useState(false);
@@ -239,6 +242,7 @@ export function PatientVoiceHome({
   const [isAiLoading, setIsAiLoading] = useState(false);
   const showWelcome = sessionState === "home" || isVoiceActive;
   const [sessionId, setSessionId] = useState<string | null>(initialSession ?? null);
+  const [lastSessionId, setLastSessionId] = useState(latestSessionId);
   const [sessionData, setSessionData] = useState<{ status: string; urgency_level: string; suggested_service_tags: string[]; provider_id?: string | null } | null>(null);
 
   // Image attachments
@@ -870,20 +874,7 @@ export function PatientVoiceHome({
   }, []);
 
   const sheetHeightClass = isSheetOpen ? "translate-y-0" : "translate-y-full";
-  const greeting = isAuthenticated && profileName ? `How can we help, ${profileName.split(" ")[0]}?` : "How can we help today?";
-
-  const dragStartY = useRef<number | null>(null);
-
-  function handleTouchStart(e: React.TouchEvent) {
-    dragStartY.current = e.touches[0].clientY;
-  }
-  function handleTouchEnd(e: React.TouchEvent) {
-    if (dragStartY.current === null) return;
-    const delta = dragStartY.current - e.changedTouches[0].clientY;
-    if (delta > 50) setIsSheetOpen(true);
-    if (delta < -50) setIsSheetOpen(false);
-    dragStartY.current = null;
-  }
+  const greeting = "What’s on your mind today?";
 
   const dragStartX = useRef<number | null>(null);
   const dragStartYRef = useRef<number | null>(null);
@@ -970,10 +961,6 @@ export function PatientVoiceHome({
       />
 
       <style>{`
-        @keyframes crBounceArrow {
-          0%, 100% { transform: translateY(0px); }
-          50% { transform: translateY(-8px); }
-        }
         @keyframes crReveal {
           from { opacity: 0; transform: translateY(14px); }
           to   { opacity: 1; transform: translateY(0);    }
@@ -1000,7 +987,7 @@ export function PatientVoiceHome({
 
         {/* ── Top Nav Bar ── */}
         <div
-          className="cr-home-nav mx-auto grid w-full max-w-5xl shrink-0 items-center px-3 sm:px-6"
+          className="cr-home-nav cr-companion-top mx-auto grid w-full max-w-5xl shrink-0 items-center px-3 sm:px-6"
           style={{ animation: "crReveal 0.6s ease-out both" }}
         >
           <div className="flex min-w-0 items-center gap-0.5 sm:gap-3">
@@ -1021,6 +1008,7 @@ export function PatientVoiceHome({
                 type="button"
                 onClick={() => {
                   messageLoadGeneration.current++;
+                  if (sessionId && chatMessages.length) setLastSessionId(sessionId);
                   setSessionState("home");
                   setFeedback("");
                   setRetrySend(false);
@@ -1073,9 +1061,6 @@ export function PatientVoiceHome({
           )}
         </div>
 
-        {sessionState === "home" && !isVoiceActive && <nav aria-label="Patient workspace" className="flex shrink-0 flex-wrap justify-center gap-x-4 px-4 text-xs sm:gap-x-5 font-medium text-cr-ink-secondary sm:text-sm">
-          <Link className="inline-flex min-h-8 items-center" href="/chats">Conversations</Link><Link className="inline-flex min-h-8 items-center" href="/providers">Find care</Link><Link className="inline-flex min-h-8 items-center" href="/timeline">Care timeline</Link>
-        </nav>}
         {/* ── Main Content Area ── */}
         <div
           className={cn(
@@ -1093,20 +1078,10 @@ export function PatientVoiceHome({
                 isVoiceActive ? "opacity-0 scale-95 pointer-events-none" : "opacity-100 scale-100"
               )}
             >
-              <div
-                className="cr-welcome-wave flex items-end gap-[5px]"
-                style={{ animation: "crReveal 0.6s ease-out both", animationDelay: "0.3s" }}
-              >
-                {[22, 34, 18, 30, 24, 36, 16].map((height, index) => (
-                  <span
-                    key={height}
-                    className="cr-wave-bar"
-                    style={{ height, animationDelay: `${index * 0.1}s` }}
-                  />
-                ))}
-              </div>
+              <div className="cr-companion-mark" aria-hidden="true"><HeartPulse size={36} strokeWidth={1.5} /></div>
+              <p className="cr-companion-eyebrow">Your care companion</p>
               <h1
-                className="mt-3 [overflow-wrap:anywhere] font-cr-display text-[clamp(28px,4vw,48px)] font-medium text-cr-ink"
+                className="cr-companion-heading mt-3 font-cr-display font-medium text-cr-ink"
                 style={{ animation: "crReveal 0.6s ease-out both", animationDelay: "0.45s" }}
               >
                 {greeting}
@@ -1115,7 +1090,7 @@ export function PatientVoiceHome({
                 className="mt-2 max-w-[320px] text-sm leading-6 text-cr-ink-secondary"
                 style={{ animation: "crReveal 0.6s ease-out both", animationDelay: "0.55s" }}
               >
-                Describe what’s happening in your own words. You can speak or type.
+                Talk through a health concern or find care nearby. Start with whatever is on your mind.
               </p>
             </div>
           )}
@@ -1155,7 +1130,7 @@ export function PatientVoiceHome({
                   <Mic className="size-3.5 animate-pulse" />
                 </span>
                 <p className="font-cr-display text-[20px] font-medium text-cr-ink max-w-[280px] leading-8 px-4 text-center">
-                  {isMuted ? "Muted" : `I'm Listening... (${audioDuration})`}
+                  {isMuted ? "Microphone muted" : isMicrophoneReady ? `Recording · ${audioDuration}` : "Starting microphone…"}
                 </p>
               </div>
             </div>
@@ -1251,11 +1226,32 @@ export function PatientVoiceHome({
             </div>
           )}
 
+          {sessionState === "home" && !isVoiceActive && lastSessionId && (
+            <button type="button" className="cr-companion-resume"
+              onClick={() => {
+                setSessionId(lastSessionId);
+                setSessionState("chatting");
+                void fetchSessionMessages(lastSessionId);
+                window.history.pushState(null, "", `?session_id=${encodeURIComponent(lastSessionId)}`);
+              }}>
+              <span className="cr-companion-resume-icon"><MessageCircle size={19} /></span>
+              <span><strong>Continue your conversation</strong><small>Pick up where you left off</small></span>
+              <ChevronRight size={17} className="ml-auto shrink-0" aria-hidden="true" />
+            </button>
+          )}
+
           {/* ── Chat Thread ── */}
           {!showWelcome && (
             <div className="relative mt-2 flex min-h-0 w-full flex-1 flex-col overflow-hidden text-left sm:mt-4">
               <div ref={chatContainerRef} onScroll={handleScroll} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-4 sm:px-4 sm:pt-6 cr-scrollbar-premium">
                 <div className="max-w-2xl mx-auto space-y-4 w-full">
+                  {!sessionId && chatMessages.length === 0 && pendingText === null && sessionState === "chatting" && (
+                    <div className="cr-companion-empty">
+                      <span className="cr-companion-resume-icon" aria-hidden="true"><MessageCircle size={20} /></span>
+                      <div><h1 className="font-cr-display text-xl text-cr-ink">Start wherever you are.</h1>
+                        <p className="mt-1 text-sm leading-6 text-cr-ink-secondary">Type what’s on your mind, or tap the microphone to send a voice note in this chat.</p></div>
+                    </div>
+                  )}
                   {chatMessages.map((message) => {
                   const waveBars =
                     message.volumePoints ||
@@ -1381,7 +1377,8 @@ export function PatientVoiceHome({
                             </div>
                           </div>
                         ) : (
-                          <p className="whitespace-pre-line">{renderFormattedContent(message.content)}</p>
+                          !(message.safetyWarning && (message.patientSafetyMessage || message.content) === message.content) &&
+                            <p className="whitespace-pre-line">{renderFormattedContent(message.content)}</p>
                         )}
 
                         {message.photoUrls?.map((url, index) => <Image unoptimized width={240} height={180} key={url} alt={`Attached photo ${index + 1}`} src={url} className="my-2 h-auto max-h-48 max-w-full rounded-xl object-contain"/>)}
@@ -1392,10 +1389,13 @@ export function PatientVoiceHome({
                             pathname: "/providers",
                             query: {
                               session_id: message.sessionId,
-                              ...(message.hospital ? { kind: "hospital", area: message.hospital.area } : {}),
+                              ...(message.hospital ? { kind: "hospital", area: message.hospital.area, q: message.hospital.query } : {}),
                             },
-                          }} className="inline-flex min-h-10 w-fit items-center rounded-full border border-cr-teal px-3 font-semibold text-cr-teal">
-                            {message.hospital ? "Find hospitals" : "Find a provider"}
+                          }} className="cr-chat-care-card">
+                            <span className="cr-companion-resume-icon"><MapPin size={19} aria-hidden="true" /></span>
+                            <span><strong>{message.hospital ? "Find hospitals" : "Find a provider"}</strong>
+                              <small>Open the care directory</small></span>
+                            <ChevronRight size={17} className="ml-auto shrink-0" aria-hidden="true" />
                           </Link>
                         )}
                         {/* Provider routing CTA */}
@@ -1666,33 +1666,15 @@ export function PatientVoiceHome({
           )}
         </div>
 
-        {/* Drag zone for sheet */}
         {!isVoiceActive && sessionState === "home" && (
-          <div
-            className="absolute inset-x-0 bottom-0"
-            style={{ height: "12dvh", zIndex: 10 }}
-            onTouchStart={handleTouchStart}
-            onTouchEnd={handleTouchEnd}
-            aria-hidden="true"
-          />
-        )}
-
-        {!isVoiceActive && sessionState === "home" && (
-          <button
-            type="button"
-            onClick={() => setIsSheetOpen((current) => !current)}
-            ref={sheetTrigger} aria-controls="cr-care-sheet" aria-expanded={isSheetOpen}
-            className="cr-care-trigger absolute inset-x-0 z-20 mx-auto flex min-h-11 w-fit flex-col items-center justify-center gap-1 rounded-xl px-3 text-cr-ink-secondary"
-            style={{ animation: "crReveal 0.6s ease-out both", animationDelay: "0.8s" }}
-          >
-            <span
-              className={cn("inline-flex", isSheetOpen && "rotate-180 transition-transform duration-300")}
-              style={!isSheetOpen ? { animation: "crBounceArrow 1.6s ease-in-out infinite" } : undefined}
-            >
-              <ChevronUp className="size-5" />
-            </span>
-            <span className="text-xs">My care</span>
-          </button>
+          <nav aria-label="Patient workspace" className="cr-companion-tabs">
+            <Link href="/chats"><MessageCircle size={19} aria-hidden="true" /> Chats</Link>
+            <Link href="/providers"><MapPin size={19} aria-hidden="true" /> Find care</Link>
+            <button type="button" onClick={() => setIsSheetOpen(true)}
+              ref={sheetTrigger} aria-controls="cr-care-sheet" aria-expanded={isSheetOpen}>
+              <HeartPulse size={19} aria-hidden="true" /> My care
+            </button>
+          </nav>
         )}
 
       </div>

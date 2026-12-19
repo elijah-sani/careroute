@@ -35,7 +35,7 @@ export default async function HomePage({searchParams}: {searchParams: Promise<{s
     );
   }
 
-  const [profileResult, visitsResult, accessCodesResult, providersResult, notificationsResult, visitsCountResult] =
+  const [profileResult, visitsResult, accessCodesResult, providersResult, notificationsResult, visitsCountResult, latestChat] =
     await Promise.all([
       supabase
         .from("profiles")
@@ -66,6 +66,7 @@ export default async function HomePage({searchParams}: {searchParams: Promise<{s
         .from("visit_records")
         .select("*", { count: "exact", head: true })
         .eq("user_id", user.id),
+      supabase.from("chat_sessions").select("id").eq("user_id", user.id).order("updated_at", { ascending: false }).limit(1).maybeSingle(),
     ]);
 
   const recentVisits =
@@ -79,6 +80,7 @@ export default async function HomePage({searchParams}: {searchParams: Promise<{s
   return (
     <PatientVoiceHome {...initial}
       isAuthenticated
+      latestSessionId={latestChat.data?.id}
       recentVisits={recentVisits}
       activeAccessCodeCount={accessCodesResult.count ?? 0}
       nearbyProviderCount={providersResult.count ?? 0}

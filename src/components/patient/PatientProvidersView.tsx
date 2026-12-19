@@ -82,6 +82,7 @@ export function PatientProvidersView({
 
   serviceTags,
   hospitalOnly = false,
+  initialSearch = "",
   area,
   directoryError = false,
   providers,
@@ -90,6 +91,7 @@ export function PatientProvidersView({
   emergency: boolean;
   serviceTags: string[];
   hospitalOnly?: boolean;
+  initialSearch?: string;
   area?: string;
   directoryError?: boolean;
   providers: ProviderResultItem[];
@@ -98,7 +100,7 @@ export function PatientProvidersView({
   const [patientCoords, setPatientCoords] = useState<typeof DEFAULT_COORDS | null>(null);
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [showJosListings, setShowJosListings] = useState(false);
 
   const [locationStatus, setLocationStatus] = useState("");
@@ -157,7 +159,9 @@ export function PatientProvidersView({
     ? publicJosHospitals.filter(p => matchesDirectoryText(searchQuery, [p.name, p.aliases, p.address, "hospital"]))
     : [];
   const mapsHref = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-    emergency ? "emergency department near me" : area ? `hospitals in ${area}, Nigeria` : "hospitals near me",
+    emergency ? "emergency department near me"
+      : searchQuery.trim() ? `${/^(juth|bhuth)$/i.test(searchQuery.trim()) ? searchQuery.trim() : `hospitals ${searchQuery.trim()}`}, Nigeria`
+        : area ? `hospitals in ${area}, Nigeria` : "hospitals near me",
   )}`;
 
   // Click on pin scrolls to card

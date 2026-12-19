@@ -6,6 +6,8 @@ test("explicit hospital requests do not depend on model choice or old intake tag
   assert.deepEqual(hospitalSearch("Can you find me a hospital near me?"), { area: undefined });
   assert.deepEqual(hospitalSearch("Which hospitals are in Jos?"), { area: "jos" });
   assert.deepEqual(hospitalSearch("Find hospitals in Abuja"), { area: "abuja" });
+  assert.deepEqual(hospitalSearch("Where is JUTH?"), { area: undefined, query: "JUTH" });
+  assert.deepEqual(hospitalSearch("Find hospitals in Port Harcourt please"), { area: undefined, query: "port harcourt" });
   assert.equal(hospitalSearch("I was discharged from a hospital last week."), undefined);
   assert.equal(hospitalSearch("I don’t need a hospital right now."), undefined);
   assert.equal(hospitalSearch("Find a dental clinic in Lagos"), undefined);
