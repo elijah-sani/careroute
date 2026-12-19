@@ -379,12 +379,7 @@ body {
 /* Companion: warm canvas, quiet teal details, and thumb-reachable routing. */
 .cr-companion-top { padding-bottom: .55rem; border-bottom: 1px solid #e8e4da; }
 .cr-welcome { padding-block: clamp(1rem, 4vh, 2.75rem); }
-.cr-companion-mark {
-  display:grid; place-items:center; width:clamp(4.25rem, 14vh, 6rem); aspect-ratio:1;
-  border:1px solid #d5e4db; border-radius:32%; background:#edf4ee; color:#246550;
-  box-shadow:inset 0 0 0 .45rem #f7faf6; margin-bottom:1.2rem;
-}
-.cr-companion-eyebrow { font-size:.68rem; letter-spacing:.15em; font-weight:700; color:#386351; text-transform:uppercase; }
+.cr-companion-eyebrow { margin-top:1rem; font-size:.68rem; letter-spacing:.15em; font-weight:700; color:#386351; text-transform:uppercase; }
 .cr-companion-heading { font-size:clamp(2rem, 6vw, 3.5rem); line-height:1.05; text-wrap:balance; }
 .cr-companion-resume,.cr-companion-empty {
   display:flex; align-items:center; text-align:left; gap:.8rem; width:min(100% - 2rem, 25rem);
@@ -405,8 +400,7 @@ body {
 .cr-companion-tabs :is(a,button) { display:flex; min-height:3.2rem; place-items:center; justify-content:center; flex-direction:column; gap:.25rem; border-radius:.85rem; font-size:.72rem; font-weight:650; color:#315b4e; }
 .cr-companion-tabs :is(a,button):hover { background:#edf4ed; }
 @media (max-height: 500px) {
-  .cr-companion-mark { width:3.2rem; margin-bottom:.65rem; }
-  .cr-companion-mark svg { width:24px; }
+  .cr-companion-eyebrow { margin-top:.65rem; }
   .cr-companion-resume { margin-top:.7rem; }
 }
 .cr-chat-care-card { display:flex; align-items:center; gap:.7rem; margin-top:.5rem; padding:.6rem; border:1px solid #dce4d8; border-radius:.9rem; background:#fffdf8; color:#224f41; }

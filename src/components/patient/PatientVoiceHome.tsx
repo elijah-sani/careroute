@@ -1078,7 +1078,19 @@ export function PatientVoiceHome({
                 isVoiceActive ? "opacity-0 scale-95 pointer-events-none" : "opacity-100 scale-100"
               )}
             >
-              <div className="cr-companion-mark" aria-hidden="true"><HeartPulse size={36} strokeWidth={1.5} /></div>
+              <div
+                className="cr-welcome-wave flex items-end gap-[5px]"
+                aria-hidden="true"
+                style={{ animation: "crReveal 0.6s ease-out both", animationDelay: "0.3s" }}
+              >
+                {[22, 34, 18, 30, 24, 36, 16].map((height, index) => (
+                  <span
+                    key={height}
+                    className="cr-wave-bar"
+                    style={{ height, animationDelay: `${index * 0.1}s` }}
+                  />
+                ))}
+              </div>
               <p className="cr-companion-eyebrow">Your care companion</p>
               <h1
                 className="cr-companion-heading mt-3 font-cr-display font-medium text-cr-ink"
