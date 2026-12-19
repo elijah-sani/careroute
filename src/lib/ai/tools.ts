@@ -39,12 +39,12 @@ export const CHAT_TOOLS = [
   ),
   tool(
     "find_provider",
-    "Find verified providers for the requested services. The patient can sort by distance on their map.",
+    "Find verified providers when the latest patient message requests a provider search or clearly continues one. Do not use for a new symptom question after a directory result.",
     { service_tags: serviceTags },
   ),
   tool(
     "get_location",
-    "Offer the map's device-location control to the patient. Coordinates stay in the browser.",
+    "Offer the map's device-location control when the latest patient message asks about finding nearby care or clearly continues that search. Coordinates stay in the browser.",
   ),
   tool(
     "web_search",
